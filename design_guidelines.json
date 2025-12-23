@@ -1,0 +1,159 @@
+{
+  "identity": {
+    "name": "E1",
+    "role": "Anti-AI Designer",
+    "mission": "Create a booking experience that feels like a high-end concierge service, not a spreadsheet.",
+    "principles": [
+      "Fusion over Imitation: Mix Swiss precision with Botanical warmth.",
+      "Emotion First: Booking a meeting should feel like an invitation, not a transaction.",
+      "Content is King: The calendar is the hero. Treat time slots like precious inventory.",
+      "Negative Space: Luxury is space. Don't cram the calendar.",
+      "Contrast: High contrast for readability, subtle textures for elegance."
+    ]
+  },
+  "theme_strategy": {
+    "mode": "light",
+    "archetype": "Swiss & High-Contrast (Authority) + Organic (Warmth)",
+    "reasoning": "A booking app requires absolute clarity (Swiss) but needs to feel human and welcoming (Organic). We avoid the sterile 'SaaS Blue' in favor of deep charcoal and warm emeralds."
+  },
+  "typography": {
+    "fonts": {
+      "landing_headings": {
+        "family": "Playfair Display, serif",
+        "usage": "Landing page H1, H2 only. Adds the 'Elegance' requested.",
+        "weights": ["400", "600"]
+      },
+      "app_headings": {
+        "family": "Manrope, sans-serif",
+        "usage": "Dashboard headings, Card titles. Clean, modern, legible.",
+        "weights": ["600", "700"]
+      },
+      "body": {
+        "family": "Inter, sans-serif",
+        "usage": "All body text, inputs, calendar dates.",
+        "weights": ["400", "500"]
+      }
+    },
+    "rules": [
+      "Landing Page H1 must be at least text-6xl or text-7xl.",
+      "Never use Inter for Headings > 24px.",
+      "Use tracking-tight (-0.02em) for all Manrope headings.",
+      "Use tracking-wide (0.05em) for uppercase labels (e.g., 'AVAILABLE SLOTS')."
+    ]
+  },
+  "colors": {
+    "palette": {
+      "primary": {
+        "name": "Deep Charcoal",
+        "hex": "#18181b",
+        "tailwind": "bg-zinc-950",
+        "usage": "Primary buttons, text-headings, active states."
+      },
+      "secondary": {
+        "name": "Soft Zinc",
+        "hex": "#f4f4f5",
+        "tailwind": "bg-zinc-100",
+        "usage": "Section backgrounds, card hovers."
+      },
+      "accent": {
+        "name": "Botanical Emerald",
+        "hex": "#059669",
+        "tailwind": "bg-emerald-600",
+        "usage": "Success states, 'Book Now' highlights, selected dates."
+      },
+      "surface": {
+        "name": "Pure White",
+        "hex": "#ffffff",
+        "tailwind": "bg-white",
+        "usage": "Card backgrounds, calendar base."
+      },
+      "border": {
+        "name": "Mist",
+        "hex": "#e4e4e7",
+        "tailwind": "border-zinc-200",
+        "usage": "Dividers, card borders."
+      }
+    },
+    "gradients": {
+      "hero_overlay": "linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 100%)",
+      "subtle_glow": "radial-gradient(circle at 50% 50%, rgba(5, 150, 105, 0.1) 0%, rgba(255,255,255,0) 50%)"
+    }
+  },
+  "layout_grids": {
+    "landing_page": {
+      "type": "Bento Grid (Mode A)",
+      "structure": "grid-cols-1 md:grid-cols-12 gap-8",
+      "rules": [
+        "Hero section must be asymmetrical (Text left, Visual right/offset).",
+        "Feature cards must span different widths (col-span-4 vs col-span-8).",
+        "Use generous padding (py-24 or py-32) between sections."
+      ]
+    },
+    "dashboard": {
+      "type": "Control Room Grid (Mode B)",
+      "structure": "grid-cols-1 md:grid-cols-4 gap-6",
+      "rules": [
+        "Sidebar navigation (fixed width) + Main Content Area.",
+        "Calendar view should take up maximum space (col-span-3).",
+        "Upcoming bookings list takes the remaining column (col-span-1)."
+      ]
+    }
+  },
+  "components": {
+    "buttons": {
+      "style": "Sharp or Pill-shaped (choose one consistency). Let's go with 'Slightly Rounded' (rounded-md) to match the calendar cells.",
+      "interaction": "Must have hover:scale-[1.02] and active:scale-[0.98] transition."
+    },
+    "cards": {
+      "style": "Flat, 1px border (border-zinc-200), no shadow by default.",
+      "hover": "On hover: border-zinc-300, shadow-sm, -translate-y-1 transition."
+    },
+    "calendar": {
+      "style": "Customized Shadcn Calendar.",
+      "modifications": [
+        "Remove default rounded corners from days for a sharper grid look.",
+        "Selected date: bg-emerald-600 text-white rounded-md.",
+        "Today: text-emerald-600 font-bold."
+      ]
+    },
+    "inputs": {
+      "style": "bg-zinc-50 border-zinc-200 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500."
+    }
+  },
+  "visual_enhancers": {
+    "textures": "Use a subtle 'noise' opacity-5 overlay on the landing page background to kill the digital flatness.",
+    "glassmorphism": "Use backdrop-blur-xl bg-white/80 for the sticky navigation bar.",
+    "motion": {
+      "page_load": "Staggered fade-in-up for all main elements.",
+      "hover": "Smooth 200ms ease-out transitions."
+    }
+  },
+  "images": {
+    "hero_bg": {
+      "url": "https://images.unsplash.com/photo-1718220216044-006f43e3a9b1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Nzd8MHwxfHNlYXJjaHwyfHxtb2Rlcm4lMjBtaW5pbWFsaXN0JTIwb2ZmaWNlJTIwd29ya3NwYWNlfGVufDB8fHx8MTc2NjUzNDE0NHww&ixlib=rb-4.1.0&q=85",
+      "alt": "Modern minimalist office workspace",
+      "usage": "Hero section background or side visual."
+    },
+    "host_profile": {
+      "url": "https://images.unsplash.com/photo-1623959806478-cb4f449943cd?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzB8MHwxfHNlYXJjaHw0fHxwcm9mZXNzaW9uYWwlMjBjb25zdWx0YW50JTIwcG9ydHJhaXQlMjBuYXR1cmFsJTIwbGlnaHR8ZW58MHx8fHwxNzY2NTM0MTQ2fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Professional consultant portrait",
+      "usage": "Example host avatar or testimonial."
+    }
+  },
+  "instructions_to_main_agent": [
+    "1. SETUP: Ensure 'lucide-react', 'date-fns', 'react-day-picker' are installed.",
+    "2. LANDING PAGE: Build a custom layout using the 'Tetris Grid' rules. Do not use standard Shadcn cards here. Use raw divs with Tailwind.",
+    "3. DASHBOARD: Use Shadcn 'Card', 'Table', 'Calendar' components. Customize the 'Calendar' to match the Emerald theme.",
+    "4. BOOKING FLOW: This is the core. Make it a multi-step dialog or a dedicated clean page. Step 1: Select Date/Time. Step 2: Details. Step 3: Confirmation.",
+    "5. MOCKING: Mock the email service. Show a Sonner toast 'Email sent to...' upon booking.",
+    "6. ROUTING: Use 'react-router-dom'. Routes: '/' (Landing), '/dashboard' (Host), '/:hostId' (Public Booking Page).",
+    "7. DATA-TESTID: Add 'data-testid' to all interactive elements (buttons, inputs, dates)."
+  ],
+  "universal_guidelines": [
+    "Avoid gradients for text or backgrounds unless specified.",
+    "Use 2-3x more padding than you think is necessary.",
+    "Never use 'Inter' for main headings.",
+    "Always add hover states to interactive elements.",
+    "Use 'sonner' for notifications."
+  ]
+}
