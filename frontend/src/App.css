@@ -1,34 +1,79 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+/* App-specific styles */
+
+/* Button hover effects */
+.btn-hover {
+    transition: transform 200ms ease-out, box-shadow 200ms ease-out;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+.btn-hover:hover {
+    transform: scale(1.02);
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
+.btn-hover:active {
+    transform: scale(0.98);
+}
+
+/* Card hover effects */
+.card-hover {
+    transition: transform 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.card-hover:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* Time slot styles */
+.time-slot {
+    transition: all 150ms ease-out;
+}
+
+.time-slot:hover {
+    background-color: #059669;
     color: white;
+    border-color: #059669;
 }
 
-.App-link {
-    color: #61dafb;
+.time-slot.selected {
+    background-color: #059669;
+    color: white;
+    border-color: #059669;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+/* Gradient overlay for hero */
+.hero-gradient {
+    background: linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 100%);
+}
+
+/* Emerald glow effect */
+.emerald-glow {
+    box-shadow: 0 0 40px rgba(5, 150, 105, 0.15);
+}
+
+/* Input focus styles */
+.input-focus {
+    transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.input-focus:focus {
+    border-color: #059669;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+    outline: none;
+}
+
+/* Tracking styles */
+.tracking-tight {
+    letter-spacing: -0.02em;
+}
+
+.tracking-wide {
+    letter-spacing: 0.05em;
+}
+
+/* Day names in calendar */
+.day-names {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #71717a;
 }
