@@ -222,9 +222,10 @@ export default function Dashboard() {
                   New Host
                 </Button>
               </DialogTrigger>
-              <DialogContent>
+              <DialogContent aria-describedby="new-host-description">
                 <DialogHeader>
                   <DialogTitle className="font-manrope">Create New Host</DialogTitle>
+                  <p id="new-host-description" className="text-sm text-zinc-500">Add a new host to manage bookings.</p>
                 </DialogHeader>
                 <form onSubmit={handleCreateHost} className="space-y-4 mt-4">
                   <div className="space-y-2">

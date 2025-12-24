@@ -78,9 +78,10 @@ export default function LandingPage() {
                   Get Started
                 </Button>
               </DialogTrigger>
-              <DialogContent className="sm:max-w-md">
+              <DialogContent className="sm:max-w-md" aria-describedby="create-host-description">
                 <DialogHeader>
                   <DialogTitle className="font-manrope text-xl">Create Your Booking Page</DialogTitle>
+                  <p id="create-host-description" className="text-sm text-zinc-500">Enter your details to create a personalized booking page.</p>
                 </DialogHeader>
                 <form onSubmit={handleCreateHost} className="space-y-4 mt-4">
                   <div className="space-y-2">
