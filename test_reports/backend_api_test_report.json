@@ -1,0 +1,113 @@
+{
+  "summary": {
+    "total_tests": 17,
+    "passed_tests": 17,
+    "failed_tests": 0,
+    "success_rate": "100.0%"
+  },
+  "test_results": [
+    {
+      "test": "Root API Endpoint",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:04.793203"
+    },
+    {
+      "test": "Create Host",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:04.856090"
+    },
+    {
+      "test": "Host ID Captured",
+      "success": true,
+      "details": "Host ID: e307b7f0-8d15-49ea-ae8f-0f24bf7c238e",
+      "timestamp": "2025-12-24T00:02:04.856733"
+    },
+    {
+      "test": "Get All Hosts",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:04.899172"
+    },
+    {
+      "test": "Get Host by ID",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:04.936281"
+    },
+    {
+      "test": "Get Host by Slug",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.015006"
+    },
+    {
+      "test": "Update Host Availability",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.058404"
+    },
+    {
+      "test": "Get Available Slots",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.104492"
+    },
+    {
+      "test": "Create Booking",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.169414"
+    },
+    {
+      "test": "Booking ID Captured",
+      "success": true,
+      "details": "Booking ID: 50a8bb04-12cc-41ba-8f6c-c5e8540ee929",
+      "timestamp": "2025-12-24T00:02:05.170089"
+    },
+    {
+      "test": "Get Host Bookings",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.207915"
+    },
+    {
+      "test": "Get Booking by ID",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.247491"
+    },
+    {
+      "test": "Cancel Booking",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.286810"
+    },
+    {
+      "test": "Get Mock Emails",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.324556"
+    },
+    {
+      "test": "Duplicate Slug Error",
+      "success": true,
+      "details": "Status: 400 (expected 400)",
+      "timestamp": "2025-12-24T00:02:05.362996"
+    },
+    {
+      "test": "Invalid Host ID Error",
+      "success": true,
+      "details": "Status: 404 (expected 404)",
+      "timestamp": "2025-12-24T00:02:05.399615"
+    },
+    {
+      "test": "Cleanup - Delete Host",
+      "success": true,
+      "details": "Status: 200 (expected 200)",
+      "timestamp": "2025-12-24T00:02:05.437863"
+    }
+  ],
+  "timestamp": "2025-12-24T00:02:05.438475"
+}
