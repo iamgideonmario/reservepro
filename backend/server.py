@@ -338,6 +338,7 @@ class ServiceIn(BaseModel):
     category: Optional[str] = ""
     buffer_minutes: int = 0
     is_active: bool = True
+    price_visible: bool = True
 
 
 class ServiceUpdate(BaseModel):
@@ -349,6 +350,7 @@ class ServiceUpdate(BaseModel):
     category: Optional[str] = None
     buffer_minutes: Optional[int] = None
     is_active: Optional[bool] = None
+    price_visible: Optional[bool] = None
 
 
 class ServiceOut(BaseModel):
@@ -362,6 +364,7 @@ class ServiceOut(BaseModel):
     category: str = ""
     buffer_minutes: int = 0
     is_active: bool = True
+    price_visible: bool = True
     created_at: str
 
 
@@ -421,6 +424,7 @@ async def startup_event():
     await db.packages.create_index("slug", unique=True)
     await db.banners.create_index("placement")
     await db.site_settings.create_index("id", unique=True)
+    await db.staff.create_index("business_id")
 
     # Seed default packages and site settings first
     await seed_packages()
@@ -786,6 +790,7 @@ async def create_service(input: ServiceIn, user: dict = Depends(get_current_user
         "category": input.category or "",
         "buffer_minutes": max(0, int(input.buffer_minutes)) if buffer_allowed else 0,
         "is_active": input.is_active,
+        "price_visible": bool(input.price_visible),
         "created_at": now_utc().isoformat(),
     }
     await db.services.insert_one(doc)
@@ -1742,6 +1747,95 @@ async def admin_stats(user: dict = Depends(get_current_user)):
         "bookings": bookings,
         "paid_owners": paid_owners,
     }
+
+
+# ---------------------------------------------------------------------------
+# STAFF (OWNER)
+# ---------------------------------------------------------------------------
+
+STAFF_ROLES = ["owner", "manager", "staff", "viewer"]
+
+
+class StaffIn(BaseModel):
+    name: str
+    email: Optional[EmailStr] = None
+    role: Literal["owner", "manager", "staff", "viewer"] = "staff"
+    position: Optional[str] = ""
+    is_active: bool = True
+
+
+class StaffUpdate(BaseModel):
+    name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    role: Optional[Literal["owner", "manager", "staff", "viewer"]] = None
+    position: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+@api.get("/me/staff")
+async def list_staff(user: dict = Depends(get_current_user)):
+    require_owner(user)
+    biz = await get_owner_business(user["user_id"])
+    if not biz:
+        return []
+    items = await db.staff.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    return items
+
+
+@api.post("/me/staff")
+async def create_staff(input: StaffIn, user: dict = Depends(get_current_user)):
+    require_owner(user)
+    biz = await get_owner_business(user["user_id"])
+    if not biz:
+        raise HTTPException(status_code=400, detail="Create a business profile first")
+    pkg = await get_package_for_user(user)
+    multi_staff = pkg.get("features", {}).get("multi_staff", False)
+    if not multi_staff:
+        existing = await db.staff.count_documents({"business_id": biz["id"], "is_active": True})
+        if existing >= 1:
+            raise HTTPException(
+                status_code=402,
+                detail="Multi-staff is a Paid plan feature. Upgrade to add more team members.",
+            )
+    doc = {
+        "id": f"stf_{uuid.uuid4().hex[:10]}",
+        "business_id": biz["id"],
+        "name": input.name.strip(),
+        "email": (input.email or "").lower().strip() if input.email else "",
+        "role": input.role,
+        "position": input.position or "",
+        "is_active": input.is_active,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.staff.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/me/staff/{staff_id}")
+async def update_staff(staff_id: str, input: StaffUpdate, user: dict = Depends(get_current_user)):
+    require_owner(user)
+    biz = await get_owner_business(user["user_id"])
+    member = await db.staff.find_one({"id": staff_id, "business_id": biz["id"] if biz else ""}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="Staff not found")
+    update = {k: v for k, v in input.model_dump().items() if v is not None}
+    if "email" in update and update["email"]:
+        update["email"] = update["email"].lower().strip()
+    if update:
+        await db.staff.update_one({"id": staff_id}, {"$set": update})
+    member = await db.staff.find_one({"id": staff_id}, {"_id": 0})
+    return member
+
+
+@api.delete("/me/staff/{staff_id}")
+async def delete_staff(staff_id: str, user: dict = Depends(get_current_user)):
+    require_owner(user)
+    biz = await get_owner_business(user["user_id"])
+    res = await db.staff.delete_one({"id": staff_id, "business_id": biz["id"] if biz else ""})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Staff not found")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

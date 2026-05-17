@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, fileUrl, formatErr, formatPrice } from "@/lib/api";
+import { api, fileUrl, formatErr, formatPrice, displayPrice } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
@@ -146,7 +146,7 @@ export default function PublicBusinessPage() {
                         <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> {s.duration_minutes} min</span>
                       </div>
                     </div>
-                    <div className="font-playfair text-lg font-semibold text-emerald-700">{formatPrice(s.price_cents, s.currency)}</div>
+                    <div className="font-playfair text-lg font-semibold text-emerald-700">{displayPrice(s)}</div>
                   </div>
                 </button>
               ))}
@@ -223,7 +223,7 @@ export default function PublicBusinessPage() {
                     onClick={() => setDialogOpen(true)}
                     data-testid="proceed-to-book"
                   >
-                    Book {selectedService.name} · {formatPrice(selectedService.price_cents, selectedService.currency)}
+                    Book {selectedService.name} · {displayPrice(selectedService)}
                   </Button>
                 )}
               </>
@@ -255,7 +255,7 @@ export default function PublicBusinessPage() {
               <Textarea rows={3} value={guest.notes} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} data-testid="guest-notes" className="mt-1" placeholder="Anything we should know?" />
             </div>
             <div className="rounded-lg bg-zinc-50 p-3 text-sm">
-              <p className="font-medium">{selectedService?.name} · {formatPrice(selectedService?.price_cents, selectedService?.currency)}</p>
+              <p className="font-medium">{selectedService?.name} · {displayPrice(selectedService)}</p>
               <p className="text-zinc-600">{date ? formatDate(date) : ""} at {chosenSlot} ({biz.timezone})</p>
             </div>
             <DialogFooter>

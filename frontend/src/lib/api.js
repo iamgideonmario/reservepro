@@ -40,3 +40,9 @@ export function formatPrice(cents, currency = "USD") {
     return `$${(cents / 100).toFixed(2)}`;
   }
 }
+
+export function displayPrice(service) {
+  if (!service) return "";
+  if (service.price_visible === false) return "Price on request";
+  return formatPrice(service.price_cents, service.currency);
+}

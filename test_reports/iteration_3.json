@@ -1,0 +1,66 @@
+{
+  "summary": "Phase B testing: Staff CRUD (4 roles, multi_staff gating), Optional pricing (price_visible). Backend 11/12 pass; Frontend mostly working but New Service form is MISSING the `svc-price-visible` toggle. Marketplace endpoint does NOT include `price_visible` for legacy services (pre-existing services lack the field; only newly created ones include it).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "GET /api/marketplace/businesses/{slug}",
+        "issue": "Legacy services in DB (created before price_visible was added) are returned WITHOUT the price_visible field. Spec requires every service to include price_visible (defaulting to true). Root cause: handler returns raw mongo docs instead of serializing via ServiceOut model. Only the newly-seeded Bridal Package has price_visible=false; the other 3 (Signature Haircut, Hair Color, Manicure) lack the field entirely.",
+        "priority": "MEDIUM"
+      },
+      {
+        "endpoint": "GET /api/me/services",
+        "issue": "Same as above - legacy services lack price_visible field in response. Frontend works because displayPrice() likely treats `=== false` as the only hide condition (so undefined falls back to showing price), but spec asks for the field to be present."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "OwnerDashboard - New/Edit Service dialog",
+        "issue": "data-testid='svc-price-visible' toggle is MISSING from the service form. Form fields present: Name, Description, Duration, Price, Currency, Category, Buffer time, Active. No 'Show price publicly' / 'Price visible' toggle. Owners cannot create a new service with price_visible=false via UI nor edit existing services to hide price.",
+        "selector": "[data-testid='svc-price-visible']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Add Service dialog", "issues": ["DialogContent missing aria-describedby (a11y warning in console)"]}
+    ]
+  },
+  "passed_checks": [
+    "Staff CRUD all 4 endpoints (list/create/update/delete) work for owner role",
+    "Multi-staff plan gating: free owner first staff OK, 2nd returns 402; super admin upgrade to paid unblocks",
+    "Invalid role returns 422 (Literal validation)",
+    "Unauthenticated /api/me/staff returns 401; customer role returns 403 on all 4 staff endpoints",
+    "POST /api/me/services with price_visible=false stored; GET returns it; PUT can flip the flag; default is true when omitted",
+    "Booking flow unchanged: price snapshot persisted on confirmed booking",
+    "Frontend Staff tab visible (data-testid='tab-staff'), Jane & Bob seeded staff render, Add member button present",
+    "Frontend Services list shows 'Price on request' text and 'Price hidden' badge for Bridal Package",
+    "PublicBusinessPage /b/acme-salon-spa lists 'Bridal Package' with 'Price on request' on the right of the card"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_phase_b_staff.py",
+    "/app/test_reports/pytest/iteration_3_results.xml"
+  ],
+  "action_items": [
+    "Add `data-testid='svc-price-visible'` toggle to OwnerDashboard ServiceForm so owners can toggle price visibility from the UI (currently field is omitted from form — only API-created services can have price_visible=false).",
+    "Serialize marketplace + /me/services responses through ServiceOut (or add `$ifNull` projection / set default in code) so price_visible is always present, defaulting to true for legacy services.",
+    "Add aria-describedby (or DialogDescription) to service dialog to silence a11y warnings.",
+    "(Optional) Verify booking confirmation dialog text 'Book Bridal Package · Price on request' since the public-listing test only confirmed 'Price on request' text exists on page; the booking modal text was not explicitly asserted."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/server.py:931 - get_marketplace_business returns raw mongo dicts (svcs.to_list) without ServiceOut serialization, breaking backwards-compat default for price_visible on legacy docs.",
+    "/app/backend/server.py:760 - list_my_services has the same issue.",
+    "Same pattern (raw dict return without Pydantic model) is used across many endpoints; an inconsistency between ServiceOut model defaults and actual returned shape can mask bugs. Consider centralizing serialization."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase_b_staff.py (new - 12 tests, 11 passing)"
+  ],
+  "success_rate": {"backend": "92% (11/12)", "frontend": "80% (4/5 UI checks; svc-price-visible toggle missing)"},
+  "test_credentials": "Used admin@reservepro.com/admin123456 (paid owner) and superadmin@reservepro.com/superadmin123456; also created TEST_* registered owners for free-plan gating.",
+  "seed_data_creation": "Tests create TEST_-prefixed staff/services/customers/owners and clean them up where feasible. Some TEST_ owners/customers remain in DB (registration is module-scoped).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Two issues to retest after fix: (1) ServiceForm must expose data-testid='svc-price-visible' switch — verify on /dashboard Services tab Add/Edit flow. (2) GET /api/marketplace/businesses/acme-salon-spa must return price_visible on EVERY service (the existing legacy 3 services — Signature Haircut/Hair Color/Manicure — should have price_visible=true; Bridal Package=false). Same for GET /api/me/services. Booking creation still works (verified)."
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import { api, fileUrl, formatErr, formatPrice, API_BASE } from "@/lib/api";
+import { api, fileUrl, formatErr, formatPrice, displayPrice, API_BASE } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +28,8 @@ import {
   PieChart,
   Pencil,
   Sparkles,
+  Users,
+  Lock,
 } from "lucide-react";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -48,19 +50,22 @@ export default function OwnerDashboard() {
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [stats, setStats] = useState(null);
+  const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const reload = async () => {
-    const [b, s, bk, st] = await Promise.all([
+    const [b, s, bk, st, stf] = await Promise.all([
       api.get("/me/business"),
       api.get("/me/services"),
       api.get("/me/bookings"),
       api.get("/me/stats"),
+      api.get("/me/staff"),
     ]);
     setBiz(b.data);
     setServices(s.data);
     setBookings(bk.data);
     setStats(st.data);
+    setStaff(stf.data);
   };
 
   useEffect(() => {
@@ -143,6 +148,7 @@ export default function OwnerDashboard() {
             <TabsTrigger value="services" data-testid="tab-services">Services</TabsTrigger>
             <TabsTrigger value="availability" data-testid="tab-availability">Availability</TabsTrigger>
             <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>
+            <TabsTrigger value="staff" data-testid="tab-staff">Staff</TabsTrigger>
             <TabsTrigger value="profile" data-testid="tab-profile">Profile</TabsTrigger>
             <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
           </TabsList>
@@ -157,6 +163,10 @@ export default function OwnerDashboard() {
 
           <TabsContent value="bookings" className="mt-6">
             <BookingsPanel bookings={bookings} reload={reload} />
+          </TabsContent>
+
+          <TabsContent value="staff" className="mt-6">
+            <StaffPanel staff={staff} reload={reload} stats={stats} />
           </TabsContent>
 
           <TabsContent value="profile" className="mt-6">
@@ -241,7 +251,8 @@ function ServicesPanel({ services, reload, user, stats }) {
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-zinc-500">
                 <span>{s.duration_minutes} min</span>
                 <span>·</span>
-                <span className="font-medium text-emerald-700">{formatPrice(s.price_cents, s.currency)}</span>
+                <span className="font-medium text-emerald-700">{displayPrice(s)}</span>
+                {s.price_visible === false && <Badge variant="outline" className="text-[10px]">Price hidden</Badge>}
                 {s.buffer_minutes > 0 && <><span>·</span><span>+{s.buffer_minutes}m buffer</span></>}
               </div>
             </div>
@@ -281,6 +292,7 @@ function ServiceForm({ editing, onClose, onSaved, isPaid }) {
       category: "",
       buffer_minutes: 0,
       is_active: true,
+      price_visible: true,
     }
   );
   const [loading, setLoading] = useState(false);
@@ -648,5 +660,161 @@ function PlanCard({ name, price, features, active, cta, accent }) {
       </ul>
       <div className="mt-6">{cta}</div>
     </div>
+  );
+}
+
+/* ------------- Staff ------------- */
+const STAFF_ROLE_LABELS = {
+  owner: "Owner",
+  manager: "Manager",
+  staff: "Staff",
+  viewer: "Read-only",
+};
+const STAFF_ROLE_HINT = {
+  owner: "Full access · cannot be edited",
+  manager: "Manage services, bookings, staff",
+  staff: "View assigned bookings",
+  viewer: "Read-only access",
+};
+
+function StaffPanel({ staff, reload, stats }) {
+  const multiStaffAllowed = !!stats?.package_features?.multi_staff;
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+
+  return (
+    <div className="rounded-2xl border border-zinc-200/70 bg-white">
+      <div className="flex items-center justify-between border-b border-zinc-200/70 p-5">
+        <div>
+          <h2 className="font-playfair text-xl font-semibold">Team & staff</h2>
+          <p className="text-sm text-zinc-500">Add team members and assign roles.</p>
+        </div>
+        <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setEditing(null); }}>
+          <DialogTrigger asChild>
+            <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={!multiStaffAllowed && staff.length >= 1} data-testid="add-staff-btn">
+              <Plus className="mr-1 h-4 w-4" /> Add member
+            </Button>
+          </DialogTrigger>
+          <StaffForm editing={editing} onClose={() => setOpen(false)} onSaved={reload} />
+        </Dialog>
+      </div>
+      {!multiStaffAllowed && (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+          <Lock className="h-4 w-4" /> Multi-staff is a Paid plan feature. Upgrade to add more team members.
+        </div>
+      )}
+      <div className="border-b border-zinc-100 bg-zinc-50/60 px-5 py-2 text-xs text-zinc-500">
+        Staff logins are coming soon — for now this is a directory you can reference internally.
+      </div>
+      <div className="divide-y divide-zinc-200/70">
+        {staff.length === 0 ? (
+          <div className="p-10 text-center text-sm text-zinc-500">
+            <Users className="mx-auto mb-2 h-6 w-6 text-zinc-400" />
+            No team members yet.
+          </div>
+        ) : staff.map((m) => (
+          <div key={m.id} className="flex items-start justify-between gap-4 p-5" data-testid={`staff-row-${m.id}`}>
+            <div className="flex flex-1 items-start gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-emerald-100 text-emerald-700 font-medium">
+                {m.name?.[0]?.toUpperCase() || "?"}
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-medium text-zinc-900">{m.name}</h3>
+                  {!m.is_active && <Badge variant="outline" className="text-xs">Inactive</Badge>}
+                </div>
+                {m.position && <p className="text-sm text-zinc-600">{m.position}</p>}
+                {m.email && <p className="text-xs text-zinc-500">{m.email}</p>}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge className={
+                m.role === "manager" ? "bg-indigo-100 text-indigo-700 hover:bg-indigo-100" :
+                m.role === "viewer" ? "bg-zinc-100 text-zinc-600 hover:bg-zinc-100" :
+                m.role === "owner" ? "bg-amber-100 text-amber-800 hover:bg-amber-100" :
+                "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+              }>
+                {STAFF_ROLE_LABELS[m.role] || m.role}
+              </Badge>
+              <Button variant="ghost" size="icon" onClick={() => { setEditing(m); setOpen(true); }} data-testid={`edit-staff-${m.id}`}>
+                <Pencil className="h-4 w-4" />
+              </Button>
+              <Button variant="ghost" size="icon" onClick={async () => {
+                if (!confirm(`Remove ${m.name}?`)) return;
+                await api.delete(`/me/staff/${m.id}`);
+                toast.success("Removed");
+                reload();
+              }} data-testid={`delete-staff-${m.id}`}>
+                <Trash2 className="h-4 w-4 text-red-500" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StaffForm({ editing, onClose, onSaved }) {
+  const [form, setForm] = useState(editing || { name: "", email: "", role: "staff", position: "", is_active: true });
+  const [loading, setLoading] = useState(false);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const payload = { ...form, email: form.email || null };
+      if (editing) await api.put(`/me/staff/${editing.id}`, payload);
+      else await api.post("/me/staff", payload);
+      toast.success(editing ? "Member updated" : "Member added");
+      onSaved();
+      onClose();
+    } catch (err) {
+      toast.error(formatErr(err.response?.data?.detail) || "Failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <DialogContent className="sm:max-w-md" data-testid="staff-form-dialog">
+      <DialogHeader><DialogTitle className="font-playfair">{editing ? "Edit team member" : "New team member"}</DialogTitle></DialogHeader>
+      <form onSubmit={save} className="space-y-3">
+        <div>
+          <Label>Name *</Label>
+          <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1" data-testid="staff-name" />
+        </div>
+        <div>
+          <Label>Email (optional)</Label>
+          <Input type="email" value={form.email || ""} onChange={(e) => setForm({ ...form, email: e.target.value })} className="mt-1" data-testid="staff-email" placeholder="jane@example.com" />
+        </div>
+        <div>
+          <Label>Position</Label>
+          <Input value={form.position || ""} onChange={(e) => setForm({ ...form, position: e.target.value })} placeholder="Stylist, Therapist…" className="mt-1" data-testid="staff-position" />
+        </div>
+        <div>
+          <Label>Role</Label>
+          <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
+            <SelectTrigger className="mt-1" data-testid="staff-role"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="manager">Manager — full access (no business delete)</SelectItem>
+              <SelectItem value="staff">Staff — limited operational access</SelectItem>
+              <SelectItem value="viewer">Read-only — view only</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="mt-1 text-xs text-zinc-500">{STAFF_ROLE_HINT[form.role]}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
+          <Label>Active</Label>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={loading} className="bg-emerald-600 hover:bg-emerald-700" data-testid="staff-save">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (editing ? "Save" : "Add member")}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
   );
 }
