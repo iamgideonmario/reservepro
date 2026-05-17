@@ -282,6 +282,8 @@ class UserOut(BaseModel):
     role: str
     picture: Optional[str] = None
     plan: str = "free"
+    package_slug: str = "free"
+    permissions: List[str] = Field(default_factory=list)
     auth_provider: str = "local"
     has_business: bool = False
     business_slug: Optional[str] = None
