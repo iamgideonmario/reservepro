@@ -287,6 +287,7 @@ class UserOut(BaseModel):
     auth_provider: str = "local"
     has_business: bool = False
     business_slug: Optional[str] = None
+    memberships: List[dict] = Field(default_factory=list)
 
 
 class AvailabilitySlot(BaseModel):
@@ -339,6 +340,7 @@ class ServiceIn(BaseModel):
     buffer_minutes: int = 0
     is_active: bool = True
     price_visible: bool = True
+    staff_ids: List[str] = Field(default_factory=list)
 
 
 class ServiceUpdate(BaseModel):
@@ -351,6 +353,7 @@ class ServiceUpdate(BaseModel):
     buffer_minutes: Optional[int] = None
     is_active: Optional[bool] = None
     price_visible: Optional[bool] = None
+    staff_ids: Optional[List[str]] = None
 
 
 class ServiceOut(BaseModel):
@@ -365,6 +368,7 @@ class ServiceOut(BaseModel):
     buffer_minutes: int = 0
     is_active: bool = True
     price_visible: bool = True
+    staff_ids: List[str] = []
     created_at: str
 
 
@@ -486,6 +490,21 @@ async def mock_email(to: str, subject: str, body: str):
 async def serialize_user(user: dict) -> UserOut:
     biz = await db.businesses.find_one({"owner_id": user["user_id"]}, {"_id": 0, "slug": 1})
     pkg_slug = user.get("package_slug") or user.get("plan") or "free"
+    # Staff memberships (linked by user_id, active only)
+    memberships = []
+    members = await db.staff.find(
+        {"user_id": user["user_id"], "is_active": True}, {"_id": 0}
+    ).to_list(50)
+    for m in members:
+        b = await db.businesses.find_one({"id": m["business_id"]}, {"_id": 0, "slug": 1, "name": 1})
+        if b:
+            memberships.append({
+                "business_id": m["business_id"],
+                "business_slug": b["slug"],
+                "business_name": b["name"],
+                "role": m["role"],
+                "position": m.get("position", ""),
+            })
     return UserOut(
         user_id=user["user_id"],
         email=user["email"],
@@ -498,7 +517,33 @@ async def serialize_user(user: dict) -> UserOut:
         auth_provider=user.get("auth_provider", "local"),
         has_business=bool(biz),
         business_slug=biz["slug"] if biz else None,
+        memberships=memberships,
     )
+
+
+async def resolve_business_for_user(user: dict):
+    """Returns (business_doc, role_str) for the user's active business context.
+    Owner first, then active staff membership."""
+    biz = await db.businesses.find_one({"owner_id": user["user_id"]}, {"_id": 0})
+    if biz:
+        return biz, "owner"
+    member = await db.staff.find_one(
+        {"user_id": user["user_id"], "is_active": True}, {"_id": 0}
+    )
+    if member:
+        b = await db.businesses.find_one({"id": member["business_id"]}, {"_id": 0})
+        if b:
+            return b, member["role"]
+    return None, None
+
+
+def role_can_write(role: Optional[str]) -> bool:
+    return role in ("owner", "manager")
+
+
+def require_write_role(role: Optional[str]):
+    if not role_can_write(role):
+        raise HTTPException(status_code=403, detail="Read-only access — manager or owner role required")
 
 
 def set_auth_cookie(response: Response, token: str, max_age_seconds: int):
@@ -648,11 +693,12 @@ def _business_to_out(biz: dict) -> dict:
 
 @api.get("/me/business")
 async def get_my_business(user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         return None
-    return _business_to_out(biz)
+    out = _business_to_out(biz)
+    out["my_role"] = role
+    return out
 
 
 @api.post("/me/business")
@@ -693,16 +739,16 @@ async def create_my_business(input: BusinessIn, user: dict = Depends(get_current
 
 @api.put("/me/business")
 async def update_my_business(input: BusinessUpdate, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         raise HTTPException(status_code=404, detail="Business not found")
+    require_write_role(role)
     update = {k: v for k, v in input.model_dump().items() if v is not None}
     if "availability" in update:
         update["availability"] = [s if isinstance(s, dict) else s.model_dump() for s in update["availability"]]
     if update:
         await db.businesses.update_one({"id": biz["id"]}, {"$set": update})
-    biz = await get_owner_business(user["user_id"])
+    biz = await db.businesses.find_one({"id": biz["id"]}, {"_id": 0})
     return _business_to_out(biz)
 
 
@@ -755,13 +801,14 @@ def _service_to_out_fill(svc: dict) -> dict:
     svc.pop("_id", None)
     if "price_visible" not in svc:
         svc["price_visible"] = True
+    if "staff_ids" not in svc:
+        svc["staff_ids"] = []
     return svc
 
 
 @api.get("/me/services")
 async def list_my_services(user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         return []
     svcs = await db.services.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", 1).to_list(200)
@@ -770,12 +817,13 @@ async def list_my_services(user: dict = Depends(get_current_user)):
 
 @api.post("/me/services")
 async def create_service(input: ServiceIn, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         raise HTTPException(status_code=400, detail="Create a business profile first")
-    # Package-based enforcement
-    pkg = await get_package_for_user(user)
+    require_write_role(role)
+    # Use the owner's package for limits
+    owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
+    pkg = await get_package_for_user(owner)
     max_services = pkg.get("max_services")
     if max_services is not None:
         count = await count_active_services(biz["id"])
@@ -798,6 +846,7 @@ async def create_service(input: ServiceIn, user: dict = Depends(get_current_user
         "buffer_minutes": max(0, int(input.buffer_minutes)) if buffer_allowed else 0,
         "is_active": input.is_active,
         "price_visible": bool(input.price_visible),
+        "staff_ids": list(input.staff_ids or []),
         "created_at": now_utc().isoformat(),
     }
     await db.services.insert_one(doc)
@@ -807,14 +856,15 @@ async def create_service(input: ServiceIn, user: dict = Depends(get_current_user
 
 @api.put("/me/services/{service_id}")
 async def update_service(service_id: str, input: ServiceUpdate, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
+    require_write_role(role)
     svc = await db.services.find_one({"id": service_id, "business_id": biz["id"] if biz else ""}, {"_id": 0})
     if not svc:
         raise HTTPException(status_code=404, detail="Service not found")
     update = {k: v for k, v in input.model_dump().items() if v is not None}
     if "buffer_minutes" in update:
-        pkg = await get_package_for_user(user)
+        owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
+        pkg = await get_package_for_user(owner)
         if not pkg.get("features", {}).get("buffer_time", False):
             update["buffer_minutes"] = 0
     if update:
@@ -825,8 +875,8 @@ async def update_service(service_id: str, input: ServiceUpdate, user: dict = Dep
 
 @api.delete("/me/services/{service_id}")
 async def delete_service(service_id: str, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
+    require_write_role(role)
     res = await db.services.delete_one({"id": service_id, "business_id": biz["id"] if biz else ""})
     if not res.deleted_count:
         raise HTTPException(status_code=404, detail="Service not found")
@@ -843,8 +893,7 @@ def _booking_to_out(b: dict) -> dict:
 
 @api.get("/me/bookings")
 async def list_my_bookings(user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         return []
     bookings = await db.bookings.find({"business_id": biz["id"]}, {"_id": 0}).sort([("date", -1), ("start_time", -1)]).to_list(500)
@@ -853,9 +902,12 @@ async def list_my_bookings(user: dict = Depends(get_current_user)):
 
 @api.get("/me/stats")
 async def my_stats(user: dict = Depends(get_current_user)):
-    require_owner(user)
-    pkg = await get_package_for_user(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
+    # Plan/package data: use owner for stats. For member access, look up owner.
+    owner = user
+    if biz and biz["owner_id"] != user["user_id"]:
+        owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
+    pkg = await get_package_for_user(owner)
     if not biz:
         return {
             "total_bookings": 0,
@@ -940,7 +992,7 @@ async def get_marketplace_business(slug: str):
 
 
 @api.get("/marketplace/businesses/{slug}/available-slots")
-async def get_marketplace_slots(slug: str, date: str, service_id: str):
+async def get_marketplace_slots(slug: str, date: str, service_id: str, staff_id: Optional[str] = None):
     biz = await db.businesses.find_one({"slug": slug}, {"_id": 0})
     if not biz:
         raise HTTPException(status_code=404, detail="Business not found")
@@ -957,9 +1009,12 @@ async def get_marketplace_slots(slug: str, date: str, service_id: str):
     duration = int(svc["duration_minutes"])
     buffer = int(svc.get("buffer_minutes", 0))
 
-    existing = await db.bookings.find(
-        {"business_id": biz["id"], "date": date, "status": "confirmed"}, {"_id": 0}
-    ).to_list(500)
+    # If a specific staff is chosen, only consider their bookings as blocking.
+    # Else, consider all bookings on the business (any staff) for global view.
+    booking_q = {"business_id": biz["id"], "date": date, "status": "confirmed"}
+    if staff_id:
+        booking_q["staff_id"] = staff_id
+    existing = await db.bookings.find(booking_q, {"_id": 0}).to_list(500)
     booked_intervals = []
     for b in existing:
         b_start = to_min(b["start_time"])
@@ -1061,6 +1116,8 @@ async def create_booking(input: BookingIn, request: Request):
         "customer_user_id": user["user_id"] if user else None,
         "status": "confirmed",
         "manage_token": manage_token,
+        "staff_id": input.staff_id,
+        "staff_name": chosen_staff_name,
         "viewer_timezone": input.viewer_timezone or biz.get("timezone", "UTC"),
         "created_at": now_utc().isoformat(),
     }
@@ -1791,11 +1848,12 @@ async def list_staff(user: dict = Depends(get_current_user)):
 
 @api.post("/me/staff")
 async def create_staff(input: StaffIn, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         raise HTTPException(status_code=400, detail="Create a business profile first")
-    pkg = await get_package_for_user(user)
+    require_write_role(role)
+    owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
+    pkg = await get_package_for_user(owner)
     multi_staff = pkg.get("features", {}).get("multi_staff", False)
     if not multi_staff:
         existing = await db.staff.count_documents({"business_id": biz["id"], "is_active": True})
@@ -1821,8 +1879,8 @@ async def create_staff(input: StaffIn, user: dict = Depends(get_current_user)):
 
 @api.put("/me/staff/{staff_id}")
 async def update_staff(staff_id: str, input: StaffUpdate, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
+    require_write_role(role)
     member = await db.staff.find_one({"id": staff_id, "business_id": biz["id"] if biz else ""}, {"_id": 0})
     if not member:
         raise HTTPException(status_code=404, detail="Staff not found")
@@ -1837,12 +1895,109 @@ async def update_staff(staff_id: str, input: StaffUpdate, user: dict = Depends(g
 
 @api.delete("/me/staff/{staff_id}")
 async def delete_staff(staff_id: str, user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
+    require_write_role(role)
     res = await db.staff.delete_one({"id": staff_id, "business_id": biz["id"] if biz else ""})
     if not res.deleted_count:
         raise HTTPException(status_code=404, detail="Staff not found")
     return {"ok": True}
+
+
+class StaffInviteAccept(BaseModel):
+    pass  # Body intentionally empty — uses auth token
+
+
+@api.post("/me/staff/{staff_id}/invite")
+async def invite_staff(staff_id: str, user: dict = Depends(get_current_user)):
+    biz, role = await resolve_business_for_user(user)
+    require_write_role(role)
+    member = await db.staff.find_one({"id": staff_id, "business_id": biz["id"] if biz else ""}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="Staff not found")
+    if not member.get("email"):
+        raise HTTPException(status_code=400, detail="Add an email to this staff member before sending an invite.")
+    if member.get("user_id"):
+        raise HTTPException(status_code=400, detail="This staff member has already accepted an invite.")
+    token = secrets.token_urlsafe(24)
+    expires = (now_utc() + timedelta(days=7)).isoformat()
+    await db.staff.update_one(
+        {"id": staff_id},
+        {"$set": {"invite_token": token, "invite_expires_at": expires, "invite_sent_at": now_utc().isoformat()}},
+    )
+    link = f"/invite/{token}"
+    await mock_email(
+        to=member["email"],
+        subject=f"You're invited to {biz['name']} on ReservePro",
+        body=f"Hi {member.get('name','there')},\n\nYou've been invited to join {biz['name']} as {member['role']}.\n\nAccept your invite: {link}\n\nThis link expires in 7 days.",
+    )
+    return {"ok": True, "invite_link": link, "expires_at": expires}
+
+
+@api.get("/staff/invite/{token}")
+async def preview_invite(token: str):
+    member = await db.staff.find_one({"invite_token": token}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="Invalid or used invite")
+    if member.get("user_id"):
+        raise HTTPException(status_code=400, detail="Invite already accepted")
+    expires = member.get("invite_expires_at")
+    if expires:
+        if isinstance(expires, str):
+            try:
+                exp_dt = datetime.fromisoformat(expires)
+            except ValueError:
+                exp_dt = None
+        else:
+            exp_dt = expires
+        if exp_dt:
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if exp_dt < now_utc():
+                raise HTTPException(status_code=410, detail="Invite has expired")
+    biz = await db.businesses.find_one({"id": member["business_id"]}, {"_id": 0, "name": 1, "slug": 1, "photo_path": 1})
+    return {
+        "business_name": biz.get("name") if biz else None,
+        "business_slug": biz.get("slug") if biz else None,
+        "photo_url": f"/api/files/{biz.get('photo_path')}" if biz and biz.get("photo_path") else None,
+        "staff_name": member.get("name"),
+        "staff_email": member.get("email"),
+        "role": member.get("role"),
+        "position": member.get("position", ""),
+    }
+
+
+@api.post("/staff/invite/{token}/accept")
+async def accept_invite(token: str, user: dict = Depends(get_current_user)):
+    member = await db.staff.find_one({"invite_token": token}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="Invalid or used invite")
+    if member.get("user_id"):
+        raise HTTPException(status_code=400, detail="Invite already accepted")
+    # Match email (case insensitive). Skip if user has no email match — still allow but warn.
+    invited_email = (member.get("email") or "").lower().strip()
+    user_email = (user.get("email") or "").lower().strip()
+    if invited_email and invited_email != user_email:
+        raise HTTPException(
+            status_code=400,
+            detail=f"This invite is for {invited_email}. Please log in with that account.",
+        )
+    await db.staff.update_one(
+        {"id": member["id"]},
+        {
+            "$set": {
+                "user_id": user["user_id"],
+                "accepted_at": now_utc().isoformat(),
+            },
+            "$unset": {"invite_token": "", "invite_expires_at": ""},
+        },
+    )
+    biz = await db.businesses.find_one({"id": member["business_id"]}, {"_id": 0, "name": 1, "slug": 1})
+    return {
+        "ok": True,
+        "business_slug": biz.get("slug") if biz else None,
+        "business_name": biz.get("name") if biz else None,
+        "role": member["role"],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1855,6 +2010,11 @@ allow_origins = [frontend_url] if frontend_url and frontend_url != "*" else ["*"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+ns=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
