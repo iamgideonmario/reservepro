@@ -128,8 +128,8 @@ Your app is already configured for Emergent deployment:
 
 ```bash
 # Your app URLs on Emergent:
-# Frontend: https://your-app.preview.emergentagent.com
-# Backend: https://your-app.preview.emergentagent.com/api/
+# Frontend: https://reserve-pro-27.preview.emergentagent.com
+# Backend: https://reserve-pro-27.preview.emergentagent.com/api/
 ```
 
 ### Option 2: Docker Deployment
