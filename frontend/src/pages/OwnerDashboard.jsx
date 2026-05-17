@@ -370,6 +370,18 @@ function ServiceForm({ editing, onClose, onSaved, isPaid }) {
           <Switch id="active" checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
           <Label htmlFor="active">Active</Label>
         </div>
+        <div className="flex items-center gap-2 rounded-lg border border-zinc-200 p-3">
+          <Switch
+            id="price-visible"
+            checked={form.price_visible !== false}
+            onCheckedChange={(v) => setForm({ ...form, price_visible: v })}
+            data-testid="svc-price-visible"
+          />
+          <div>
+            <Label htmlFor="price-visible" className="cursor-pointer">Show price publicly</Label>
+            <p className="text-xs text-zinc-500">Off → guests see “Price on request” instead of the amount.</p>
+          </div>
+        </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={loading} className="bg-emerald-600 hover:bg-emerald-700" data-testid="svc-save">

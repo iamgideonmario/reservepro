@@ -3,84 +3,77 @@
 ## Original problem statement
 Build a simple yet elegant Calendly app clone for booking and reservation.
 
-## Evolved scope (current)
+## Evolved scope
 A full **booking marketplace platform**:
-- Business owners register, build profiles, and take bookings
-- Visitors browse the marketplace, pick a service, and book as guest (optional sign-up after)
-- Free / Paid plans with monthly limits and feature gating
-- **Phase A — Admin foundation** (NEW):
-  - Super Admin & Admin roles with granular permissions
-  - Dynamic Packages CRUD (Free/Paid system + custom Bronze/Silver/Gold)
-  - Banner/Ads management (homepage top, sidebar, between cards, business page)
-  - Editable site settings (hero text, tagline, primary color, footer, featured categories)
-  - Super admin can override any business's package
+- Business owners register, build profiles, take bookings
+- Visitors browse marketplace, book as guest (optional sign-up after)
+- Free / Paid plans with package-driven limits & features
+- Super admin platform console
+- Team / staff management with role-based directory
 
 ## User personas
-- **Super Admin** — owner of the platform; manages packages, banners, site settings, admins, businesses
-- **Admin** — limited admin; permissions granted by super admin
-- **Business Owner** — runs a business; manages profile, services, availability, bookings
+- **Super Admin** — platform owner; manages packages, banners, settings, admins, businesses
+- **Admin** — granular permissions assigned by super admin
+- **Business Owner** — manages business, services, availability, bookings, staff
 - **Customer / Visitor** — books services; optional account post-booking
 
 ## Architecture
-- Backend: FastAPI + MongoDB (Motor), single `server.py`, modular by section
+- Backend: FastAPI + MongoDB (Motor), single `server.py` modularized by section
 - Auth: JWT (cookies + Bearer) + Emergent Google OAuth (unified `users` collection)
-- Object storage: Emergent Object Storage (profile photos, banner images)
-- Frontend: React + Tailwind + Shadcn UI + lucide-react icons + Sonner toasts
+- Object storage: Emergent Object Storage (business photos, banner images)
+- Frontend: React + Tailwind + Shadcn UI + lucide-react + Sonner
 - Routing: `react-router-dom@7`
 
 ## Key collections
-- `users` — user_id, email, password_hash, name, role, package_slug, plan, permissions, auth_provider
-- `businesses` — id, owner_id, slug, name, description, category, location, timezone, photo_path, availability, plan, package_slug, custom_branding
-- `services` — id, business_id, name, description, duration_minutes, price_cents, currency, category, buffer_minutes, is_active
-- `bookings` — id, business_id, service_id, customer_user_id, guest info, date, start_time, end_time, status, manage_token, buffer_minutes, price_cents
-- `packages` — id, slug, name, monthly_price_cents, max_services, max_bookings_per_month, features{}, hide_powered_by, show_ads_on_business_page, is_system, is_active, sort_order
+- `users` — user_id, email, password_hash, name, role (super_admin/admin/owner/customer), package_slug, plan, permissions, auth_provider
+- `businesses` — id, owner_id, slug, name, description, category, location, timezone, photo_path, availability, plan, package_slug
+- `services` — id, business_id, name, description, duration_minutes, price_cents, currency, category, buffer_minutes, is_active, **price_visible**
+- `bookings` — id, business_id, service_id, customer_user_id, guest info, date, start_time, end_time, status, manage_token
+- `packages` — slug, name, monthly_price_cents, max_services, max_bookings_per_month, features{buffer_time,multi_staff,custom_branding,analytics,integrations}, hide_powered_by, show_ads_on_business_page, is_system, is_active, sort_order
 - `banners` — id, title, link_url, placement, target_audience, image_path, is_active, sort_order
-- `site_settings` — singleton id="site_settings"
-- `user_sessions` — Google OAuth session tokens
-- `mock_emails` — fake confirmations
+- `site_settings` — singleton
+- **`staff` — id, business_id, name, email, role (owner/manager/staff/viewer), position, is_active**
+- `user_sessions`, `mock_emails`
 
 ## Seeded accounts (`/app/memory/test_credentials.md`)
 - **Super Admin**: `superadmin@reservepro.com / superadmin123456`
-- **Owner (demo)**: `admin@reservepro.com / admin123456` (on Paid)
-- Demo business: `/b/acme-salon-spa` (Beauty & Wellness, Brooklyn NY, 3 services)
+- **Owner demo**: `admin@reservepro.com / admin123456` (Paid plan)
+- Demo business `/b/acme-salon-spa` (3 services + Bridal Package with hidden price)
 
 ## Key endpoints
-**Public**: `/api/marketplace/*`, `/api/site/settings`, `/api/site/banners`, `/api/site/packages`, `/api/bookings` (create), `/api/bookings/manage/{token}` (cancel/reschedule), `/api/auth/*`
-**Owner**: `/api/me/business`, `/api/me/services`, `/api/me/bookings`, `/api/me/stats`, `/api/me/plan/upgrade`
-**Admin**: `/api/admin/{users, admins, packages, banners, businesses, settings, stats, me}`
+- Public: `/api/marketplace/*`, `/api/site/{settings,banners,packages}`, `/api/bookings`, `/api/bookings/manage/{token}`
+- Owner: `/api/me/{business,services,bookings,stats,staff,plan/*}`, `/api/me/business/photo`
+- Admin: `/api/admin/{users,admins,packages,banners,businesses,settings,stats,me}`
 
 ## Completed
 ### 2026-05-17 — Marketplace foundation
-- Multi-user auth (JWT + Emergent Google), marketplace browse, services, weekly availability, guest booking, cancel/reschedule via manage_token, profile photos (Emergent storage), Free/Paid plans with mocked Stripe upgrade.
-- 30 backend tests passing (`/app/backend/tests/test_reservepro.py`, `test_free_booking_limit.py`).
+- Multi-user auth (JWT + Emergent Google), marketplace browse, services, weekly availability, guest booking, cancel/reschedule via manage_token, profile photos, Free/Paid plans with mocked Stripe upgrade. 30 backend tests.
 
 ### 2026-05-17 — Phase A: Admin foundation
-- Super Admin + Admin roles with permission flags (`manage_users`, `manage_packages`, `manage_banners`, `manage_settings`, `manage_businesses`)
-- Dynamic Packages model (Free/Paid as system, plus custom packages); package-driven limit enforcement replaces hardcoded constants
-- Banner CRUD with image upload + placements (homepage_top, homepage_sidebar, between_cards, business_page)
-- Site settings (hero title, subtitle, tagline, primary color, footer, featured categories)
-- Super Admin Console at `/admin` with 5 tabs (Packages, Banners, Businesses, Site settings, Admins)
-- Marketplace homepage renders top banner strip, sidebar banner, and interleaved ad cards (every 4 businesses)
-- Free businesses show ads on their public business page; Paid hides them
-- 24 new admin-focused tests passing (`/app/backend/tests/test_admin_phase_a.py`)
+- Super Admin + Admin roles with permission flags; dynamic Packages CRUD; Banner CRUD with image uploads + multiple placements; editable site settings; Super Admin Console at `/admin`; per-business package override. 24 new tests.
+
+### 2026-05-17 — Phase B (partial): Staff directory + optional pricing
+- Staff CRUD with 4 roles (Owner/Manager/Staff/Viewer); gated by package `multi_staff` feature flag (Free = 1 staff max). Staff are directory records with name/email/position/role/is_active (no logins yet — surfaced via "Staff logins coming soon" UI hint).
+- Optional pricing: `price_visible` toggle on services. Off → "Price on request" displayed in dashboard, public business page, booking button, and confirmation dialog. Backfill: legacy services default to `price_visible=true`.
 
 ## Backlog
-### Phase B (next)
-- **Staff management** for businesses: add staff members, assign roles (Owner/Manager/Staff/Read-only)
-- **Optional pricing** per service: toggle "Show price" vs "Price on request"
-- **Staff assignment to services** + staff picker in booking flow
-- Multi-staff slot availability (per staff, not just business-wide)
+### Phase B continuation
+- **Staff logins**: invite flow (email + magic link / set password), staff sees their assigned business in dashboard with role-gated permissions
+- Assign staff to services + staff-picker in customer booking flow
+- Per-staff availability override
 
 ### Phase C
-- Replace mocked Stripe upgrade with real Stripe Checkout
-- Real email (SendGrid / Resend)
+- Real Stripe Checkout (replace mock)
+- Real email integration (SendGrid / Resend)
 - Google Calendar / Outlook `.ics` invites
-- Zoom / Google Meet auto-generated meeting links
-- Customer reviews & ratings on businesses
-- Custom branding theme override (primary color per-business for paid)
-- Analytics dashboard upgrades (charts, busiest hours, repeat customers)
+- Zoom / Google Meet auto-link generation
+- Customer reviews & ratings
+- Custom branding theme per paid business (primary color, logo)
+- Advanced analytics charts (busiest hours, repeat customers, revenue trends)
+- Featured listing slot (paid promotion within marketplace)
 
 ## Known caveats
-- Stripe upgrade is **mocked** (`POST /api/me/plan/upgrade` simply sets `plan=paid`)
-- Email confirmations are **mocked** to `db.mock_emails`
-- Frontend reads user via cookie (httpOnly samesite=none secure) AND localStorage Bearer token fallback (for iframe preview environments)
+- Stripe upgrade is **mocked** (`POST /api/me/plan/upgrade` just sets `plan=paid`).
+- Email confirmations are **mocked** to `db.mock_emails`.
+- Staff records do NOT yet have authentication / login capability — only directory + role tagging.
+- Frontend reads user via httpOnly cookie AND localStorage Bearer fallback (handles iframe preview env where 3rd-party cookies are blocked).

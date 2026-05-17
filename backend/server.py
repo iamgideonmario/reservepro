@@ -751,6 +751,13 @@ async def count_active_services(business_id: str) -> int:
     return await db.services.count_documents({"business_id": business_id, "is_active": True})
 
 
+def _service_to_out_fill(svc: dict) -> dict:
+    svc.pop("_id", None)
+    if "price_visible" not in svc:
+        svc["price_visible"] = True
+    return svc
+
+
 @api.get("/me/services")
 async def list_my_services(user: dict = Depends(get_current_user)):
     require_owner(user)
@@ -758,7 +765,7 @@ async def list_my_services(user: dict = Depends(get_current_user)):
     if not biz:
         return []
     svcs = await db.services.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", 1).to_list(200)
-    return svcs
+    return [_service_to_out_fill(s) for s in svcs]
 
 
 @api.post("/me/services")
@@ -929,7 +936,7 @@ async def get_marketplace_business(slug: str):
     if not biz:
         raise HTTPException(status_code=404, detail="Business not found")
     svcs = await db.services.find({"business_id": biz["id"], "is_active": True}, {"_id": 0}).sort("created_at", 1).to_list(100)
-    return {**_business_to_out(biz), "services": svcs}
+    return {**_business_to_out(biz), "services": [_service_to_out_fill(s) for s in svcs]}
 
 
 @api.get("/marketplace/businesses/{slug}/available-slots")
