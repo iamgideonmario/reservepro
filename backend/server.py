@@ -381,6 +381,7 @@ class BookingIn(BaseModel):
     guest_email: EmailStr
     guest_phone: Optional[str] = ""
     notes: Optional[str] = ""
+    staff_id: Optional[str] = None
     viewer_timezone: Optional[str] = None  # informational
 
 
@@ -988,7 +989,11 @@ async def get_marketplace_business(slug: str):
     if not biz:
         raise HTTPException(status_code=404, detail="Business not found")
     svcs = await db.services.find({"business_id": biz["id"], "is_active": True}, {"_id": 0}).sort("created_at", 1).to_list(100)
-    return {**_business_to_out(biz), "services": [_service_to_out_fill(s) for s in svcs]}
+    staff = await db.staff.find(
+        {"business_id": biz["id"], "is_active": True},
+        {"_id": 0, "id": 1, "name": 1, "position": 1, "role": 1},
+    ).to_list(50)
+    return {**_business_to_out(biz), "services": [_service_to_out_fill(s) for s in svcs], "staff": staff}
 
 
 @api.get("/marketplace/businesses/{slug}/available-slots")
@@ -1085,7 +1090,20 @@ async def create_booking(input: BookingIn, request: Request):
     existing = await db.bookings.find(
         {"business_id": biz["id"], "date": input.date, "status": "confirmed"}, {"_id": 0}
     ).to_list(500)
+    chosen_staff_name = ""
+    if input.staff_id:
+        chosen_staff = await db.staff.find_one(
+            {"id": input.staff_id, "business_id": biz["id"], "is_active": True}, {"_id": 0}
+        )
+        if not chosen_staff:
+            raise HTTPException(status_code=400, detail="Selected staff is not available")
+        if svc.get("staff_ids") and input.staff_id not in svc["staff_ids"]:
+            raise HTTPException(status_code=400, detail="Selected staff does not offer this service")
+        chosen_staff_name = chosen_staff.get("name", "")
     for b in existing:
+        # When staff is selected, only that staff's bookings count as conflicts.
+        if input.staff_id and b.get("staff_id") and b["staff_id"] != input.staff_id:
+            continue
         b_start = to_min(b["start_time"])
         b_end = b_start + int(b["duration_minutes"]) + int(b.get("buffer_minutes", 0))
         new_end = end + int(svc.get("buffer_minutes", 0))
@@ -2010,11 +2028,6 @@ allow_origins = [frontend_url] if frontend_url and frontend_url != "*" else ["*"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-ns=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

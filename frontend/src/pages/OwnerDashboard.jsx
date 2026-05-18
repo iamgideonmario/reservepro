@@ -30,6 +30,9 @@ import {
   Sparkles,
   Users,
   Lock,
+  Mail,
+  Copy,
+  Eye,
 } from "lucide-react";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -81,6 +84,32 @@ export default function OwnerDashboard() {
   }
 
   if (!biz) {
+    // If user has memberships, suggest accepting
+    if (user?.memberships?.length > 0) {
+      return (
+        <div className="min-h-screen bg-zinc-50">
+          <Navbar />
+          <div className="mx-auto max-w-2xl px-4 py-12">
+            <h1 className="font-playfair text-3xl font-semibold">Your team memberships</h1>
+            <p className="mt-1 text-sm text-zinc-500">Choose a business to manage.</p>
+            <div className="mt-6 space-y-3">
+              {user.memberships.map((m) => (
+                <div key={m.business_id} className="rounded-xl border border-zinc-200 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">{m.business_name}</p>
+                      <p className="text-xs text-zinc-500">Role: {m.role}</p>
+                    </div>
+                    <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">{m.role}</Badge>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-6 text-xs text-zinc-500">Tip: refresh this page to load your team's dashboard.</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-zinc-50">
         <Navbar />
@@ -114,6 +143,11 @@ export default function OwnerDashboard() {
               <Badge className={isPaid ? "bg-amber-100 text-amber-800 hover:bg-amber-100" : "bg-zinc-100 text-zinc-700 hover:bg-zinc-100"}>
                 {isPaid ? <><Crown className="mr-1 h-3 w-3" /> Paid</> : "Free plan"}
               </Badge>
+              {myRole && myRole !== "owner" && (
+                <Badge className="bg-indigo-100 text-indigo-700 hover:bg-indigo-100">
+                  Your role: {myRole}
+                </Badge>
+              )}
             </div>
           </div>
           <Link to={`/b/${biz.slug}`} target="_blank">
@@ -154,7 +188,7 @@ export default function OwnerDashboard() {
           </TabsList>
 
           <TabsContent value="services" className="mt-6">
-            <ServicesPanel services={services} reload={reload} user={user} stats={stats} />
+            <ServicesPanel services={services} reload={reload} user={user} stats={stats} staff={staff} />
           </TabsContent>
 
           <TabsContent value="availability" className="mt-6">
@@ -209,7 +243,7 @@ async function upgradeNow(refreshUser, reload) {
 }
 
 /* ------------- Services Panel ------------- */
-function ServicesPanel({ services, reload, user, stats }) {
+function ServicesPanel({ services, reload, user, stats, staff = [] }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const isPaid = user?.plan === "paid";
@@ -228,7 +262,7 @@ function ServicesPanel({ services, reload, user, stats }) {
               <Plus className="mr-1 h-4 w-4" /> Add service
             </Button>
           </DialogTrigger>
-          <ServiceForm editing={editing} onClose={() => setOpen(false)} onSaved={reload} isPaid={isPaid} />
+          <ServiceForm editing={editing} onClose={() => setOpen(false)} onSaved={reload} isPaid={isPaid} staff={staff} />
         </Dialog>
       </div>
       {atLimit && (
@@ -281,19 +315,22 @@ function ServicesPanel({ services, reload, user, stats }) {
   );
 }
 
-function ServiceForm({ editing, onClose, onSaved, isPaid }) {
+function ServiceForm({ editing, onClose, onSaved, isPaid, staff = [] }) {
   const [form, setForm] = useState(
-    editing || {
-      name: "",
-      description: "",
-      duration_minutes: 30,
-      price_cents: 0,
-      currency: "USD",
-      category: "",
-      buffer_minutes: 0,
-      is_active: true,
-      price_visible: true,
-    }
+    editing
+      ? { ...editing, staff_ids: editing.staff_ids || [] }
+      : {
+          name: "",
+          description: "",
+          duration_minutes: 30,
+          price_cents: 0,
+          currency: "USD",
+          category: "",
+          buffer_minutes: 0,
+          is_active: true,
+          price_visible: true,
+          staff_ids: [],
+        }
   );
   const [loading, setLoading] = useState(false);
 
@@ -382,6 +419,35 @@ function ServiceForm({ editing, onClose, onSaved, isPaid }) {
             <p className="text-xs text-zinc-500">Off → guests see “Price on request” instead of the amount.</p>
           </div>
         </div>
+        {staff.filter((s) => s.is_active).length > 0 && (
+          <div className="rounded-lg border border-zinc-200 p-3">
+            <Label className="text-sm">Who can perform this service?</Label>
+            <p className="text-xs text-zinc-500">Leave empty if anyone can do it. Otherwise pick specific staff.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {staff.filter((s) => s.is_active).map((m) => {
+                const selected = (form.staff_ids || []).includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setForm({
+                      ...form,
+                      staff_ids: selected
+                        ? form.staff_ids.filter((id) => id !== m.id)
+                        : [...(form.staff_ids || []), m.id],
+                    })}
+                    data-testid={`svc-staff-${m.id}`}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      selected ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {m.name}{m.position ? ` · ${m.position}` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={loading} className="bg-emerald-600 hover:bg-emerald-700" data-testid="svc-save">
@@ -734,6 +800,8 @@ function StaffPanel({ staff, reload, stats }) {
                 <div className="flex items-center gap-2">
                   <h3 className="font-medium text-zinc-900">{m.name}</h3>
                   {!m.is_active && <Badge variant="outline" className="text-xs">Inactive</Badge>}
+                  {m.user_id && <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px]">Joined</Badge>}
+                  {m.invite_token && !m.user_id && <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700">Invite pending</Badge>}
                 </div>
                 {m.position && <p className="text-sm text-zinc-600">{m.position}</p>}
                 {m.email && <p className="text-xs text-zinc-500">{m.email}</p>}
@@ -748,6 +816,27 @@ function StaffPanel({ staff, reload, stats }) {
               }>
                 {STAFF_ROLE_LABELS[m.role] || m.role}
               </Badge>
+              {m.email && !m.user_id && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-testid={`invite-staff-${m.id}`}
+                  onClick={async () => {
+                    try {
+                      const { data } = await api.post(`/me/staff/${m.id}/invite`);
+                      const fullLink = `${window.location.origin}${data.invite_link}`;
+                      try { await navigator.clipboard.writeText(fullLink); } catch {}
+                      toast.success("Invite sent. Link copied to clipboard.");
+                      reload();
+                    } catch (err) {
+                      toast.error(formatErr(err.response?.data?.detail) || "Failed");
+                    }
+                  }}
+                  title="Send invite (mock email + copy link)"
+                >
+                  <Mail className="h-4 w-4" />
+                </Button>
+              )}
               <Button variant="ghost" size="icon" onClick={() => { setEditing(m); setOpen(true); }} data-testid={`edit-staff-${m.id}`}>
                 <Pencil className="h-4 w-4" />
               </Button>

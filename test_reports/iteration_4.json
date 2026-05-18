@@ -1,0 +1,71 @@
+{
+  "summary": "Phase B (second slice) testing for staff invite/accept, role-gated /me/*, service↔staff assignment, staff-aware slots, booking with staff_id. Backend 20/20 PASS (new suite test_phase_b_invites.py). PublicBusinessPage staff picker fully working. CRITICAL FRONTEND CRASH: /dashboard throws 'myRole is not defined' ReferenceError — OwnerDashboard.jsx references `myRole` on line 146 but the variable is never declared. This breaks dashboard for BOTH owner AND Jane (manager). Staff invite button + manager-view dashboard could not be UI-tested due to this crash. Regression: 2 prior tests fail (one unrelated stats limit, one Phase-A staff customer-403 now returns 400).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/staff (customer caller)", "issue": "Returns 400 instead of 403 (regression from prior phase B test_customer_403). Likely the empty body validation runs before the role check, OR resolve_business_for_user returns None and a different guard fires first. Customer is still blocked, but status code semantics changed.", "priority": "LOW"},
+      {"endpoint": "GET /api/me/stats", "issue": "limit_services returned None for paid owner; prior test expected 10. Either paid package definition was modified to unlimited (None) or stats serialization changed. Pre-existing regression, not from this slice.", "priority": "LOW"},
+      {"endpoint": "POST /api/staff/invite/{token}/accept (re-accept)", "issue": "Spec says 'already-accepted invite returns 400' but server $unsets invite_token on first accept, so subsequent calls with same token return 404 'Invalid or used invite' instead of 400. Functionally equivalent but spec-mismatch.", "priority": "LOW"}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "OwnerDashboard.jsx",
+        "issue": "ReferenceError: myRole is not defined (bundle.js, OwnerDashboard line ~146). The component references `myRole` (and likely `canWrite`) but never declares/derives them. Causes a full React error overlay and prevents anyone from using /dashboard — affects owner AND Jane (manager). Spec says 'OwnerDashboard.jsx — myRole + canWrite gating' but the implementation is incomplete.",
+        "selector": "[data-testid='tab-staff']",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {"flow": "Owner dashboard → Staff tab → click invite Mail icon", "issue": "Cannot reach Staff tab because OwnerDashboard crashes on render (myRole undefined). data-testid='invite-staff-<id>' could not be verified.", "affected_selectors": ["[data-testid^='invite-staff-']", "[data-testid='tab-staff']"]},
+      {"flow": "Jane (manager) /dashboard view", "issue": "Dashboard crashes for Jane as well; redirect/landing happens before the dashboard renders her business. 'Your role: manager' badge could not be verified.", "affected_selectors": ["text=Your role", "text=manager"]},
+      {"flow": "/invite/:token accept", "issue": "NOT UI-tested due to limited budget; backend flow verified end-to-end via pytest (happy path + mismatched email both work).", "affected_selectors": ["[data-testid='invite-accept']"]}
+    ],
+    "design_issues": []
+  },
+  "passed_checks": [
+    "GET /auth/me returns memberships (Jane sees Acme manager membership; customer sees [])",
+    "POST /me/staff/{id}/invite (owner): 200 + invite_link + mock-email entry containing token",
+    "POST /me/staff/{id}/invite (no email): 400",
+    "POST /me/staff/{id}/invite (customer): 403",
+    "GET /staff/invite/{token}: returns business_name/slug/staff_email/role/position",
+    "GET /staff/invite/{invalid}: 404",
+    "POST /staff/invite/{token}/accept happy path: 200, /auth/me shows new membership",
+    "POST /staff/invite/{token}/accept mismatched email: 400",
+    "Jane (manager): can GET/POST/PUT/DELETE /me/services; cannot POST /me/plan/upgrade (403)",
+    "Viewer role: read /me/services OK; write returns 403 'Read-only access — manager or owner role required'",
+    "Service staff_ids field: POST/PUT accept, GET returns; legacy services default to []",
+    "GET /marketplace/businesses/acme-salon-spa returns staff:[{id,name,position,role}] and service.staff_ids[]",
+    "GET available-slots?staff_id=... works; without staff_id treats all bookings as global conflicts",
+    "POST /api/bookings with staff_id: stores staff_id + staff_name snapshot",
+    "POST /api/bookings with mismatched staff_id (staff not in service.staff_ids): 400",
+    "PublicBusinessPage /b/acme-salon-spa: clicking Signature Haircut shows 'Who'd you like to see?' with data-testid='staff-pick-any', 'staff-pick-stf_3dfa6cc84c' (Jane), 'staff-pick-stf_6f2bc7a828' (Bob); clicking specific staff updates state; Manicure (no assigned staff) does NOT show the picker"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_phase_b_invites.py",
+    "/app/test_reports/pytest/iteration_4_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: Define `myRole` (and `canWrite`) in OwnerDashboard.jsx. Derive from user.memberships when biz is loaded — e.g., if user owns biz → myRole='owner', else find membership matching biz.id and use its role; canWrite = ['owner','manager'].includes(myRole). Currently myRole is referenced (line 146) without declaration, crashing the entire dashboard with 'myRole is not defined'.",
+    "After fixing myRole crash, re-test: (1) Owner /dashboard Staff tab shows data-testid='invite-staff-<id>' and 'Joined'/'Invite pending' badges, (2) Jane /dashboard shows 'Your role: manager' and she can edit services (write actions visible), (3) /invite/:token preview + accept UI works (logged in, mismatched email warning, log-in/sign-up when anonymous)",
+    "Re-accept of an already-accepted invite returns 404 ('Invalid or used') instead of 400 ('Invite already accepted'). Either don't $unset invite_token, or treat missing token + member already has user_id specially.",
+    "Customer POST /me/staff returns 400 instead of 403 — investigate and fix order of validation vs role guard.",
+    "Investigate /api/me/stats limit_services = None regression (test_reservepro.py::test_stats_shape now failing)"
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/src/pages/OwnerDashboard.jsx:146 — `myRole` referenced but never declared/derived inside the component. Breaks the entire /dashboard route. This is the primary blocker for UI verification of Phase B (2nd slice).",
+    "/app/backend/server.py:2002 — accept_invite $unsets invite_token, so 're-accept' returns 404 not the spec's 400. Consider returning 400 explicitly when invite_token absent but user_id present on the staff record.",
+    "/app/backend/server.py:986 — get_marketplace_business now returns biz dict plus services + staff. Staff projection includes only id/name/position/role (no email), which is correct for public listing — good practice."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase_b_invites.py (new, 20 tests, all passing)"
+  ],
+  "success_rate": {"backend": "100% on new suite (20/20); 97% overall (64/66 incl 2 prior regressions)", "frontend": "50% — staff picker on /b/{slug} fully verified; /dashboard staff-tab + /invite/:token UI blocked by myRole crash"},
+  "test_credentials": "admin@reservepro.com/admin123456 (owner), jane@acme.com/jane12345 (manager), superadmin@reservepro.com/superadmin123456",
+  "seed_data_creation": "Created multiple TEST_-prefixed staff, services, customers, owners during runs. Most cleaned up via DELETE; some users remain (registration is global). Acme staff list has accumulated TEST_ entries from earlier iterations.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "ALL backend Phase B 2nd slice tests pass (test_phase_b_invites.py, 20/20). After main agent fixes the `myRole is not defined` crash in OwnerDashboard.jsx, retest: (1) /dashboard Staff tab for owner — verify data-testid='invite-staff-<id>' button exists for staff with email, clicking triggers invite + copy + toast; verify 'Joined' badge for Jane, 'Invite pending' for any pending staff. (2) Jane /dashboard — 'Your role: manager' badge visible, services CRUD works in UI. (3) /invite/:token page — render business name + role; accept button; mismatched email warning; logged-out shows Log in / Sign up buttons. Use localStorage.setItem('rp_token', token) after API /api/auth/login to seed auth for Playwright. Acme Signature Haircut staff_ids = [stf_3dfa6cc84c (Jane), stf_6f2bc7a828 (Bob)].",
+  "rca of the issue": "OwnerDashboard.jsx was modified to add role-gating UI (`{myRole && myRole !== 'owner' && (<Badge>Your role: {myRole}</Badge>)}` at line 146 and likely `canWrite` checks for write actions) but the developer forgot to declare these variables in the component body. There's no const myRole = ... line. As soon as React tries to render that branch, ReferenceError fires and the whole dashboard subtree errors. Fix: add near top of OwnerDashboard component — e.g. `const myRole = biz ? (user?.user_id === biz.owner_id ? 'owner' : (user?.memberships?.find(m => m.business_id === biz.id)?.role || null)) : null; const canWrite = ['owner','manager'].includes(myRole);` — then gate write buttons by canWrite."
+}

@@ -21,6 +21,7 @@ export default function PublicBusinessPage() {
   const [loading, setLoading] = useState(true);
   const [bizBanners, setBizBanners] = useState([]);
   const [selectedService, setSelectedService] = useState(null);
+  const [chosenStaffId, setChosenStaffId] = useState(null);
   const [date, setDate] = useState(undefined);
   const [slots, setSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -54,12 +55,14 @@ export default function PublicBusinessPage() {
     }
     const ds = formatDate(date);
     setSlotsLoading(true);
+    const params = { date: ds, service_id: selectedService.id };
+    if (chosenStaffId) params.staff_id = chosenStaffId;
     api
-      .get(`/marketplace/businesses/${slug}/available-slots`, { params: { date: ds, service_id: selectedService.id } })
+      .get(`/marketplace/businesses/${slug}/available-slots`, { params })
       .then((r) => setSlots(r.data.slots || []))
       .catch(() => setSlots([]))
       .finally(() => setSlotsLoading(false));
-  }, [selectedService, date, slug]);
+  }, [selectedService, date, slug, chosenStaffId]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -132,7 +135,7 @@ export default function PublicBusinessPage() {
               {biz.services?.map((s) => (
                 <button
                   key={s.id}
-                  onClick={() => { setSelectedService(s); setChosenSlot(null); }}
+                  onClick={() => { setSelectedService(s); setChosenSlot(null); setChosenStaffId(null); }}
                   data-testid={`select-service-${s.id}`}
                   className={`w-full rounded-2xl border bg-white p-5 text-left transition ${
                     selectedService?.id === s.id ? "border-emerald-500 ring-2 ring-emerald-100" : "border-zinc-200/70 hover:border-zinc-300"
@@ -183,6 +186,39 @@ export default function PublicBusinessPage() {
               <p className="mt-3 text-sm text-zinc-500">Select a service first.</p>
             ) : (
               <>
+                {(() => {
+                  const eligibleStaff = (biz.staff || []).filter((m) => {
+                    if (!selectedService.staff_ids?.length) return false; // service is open to anyone
+                    return selectedService.staff_ids.includes(m.id);
+                  });
+                  if (eligibleStaff.length === 0) return null;
+                  return (
+                    <div className="mb-3">
+                      <p className="text-xs uppercase tracking-wide text-zinc-500">Who'd you like to see?</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setChosenStaffId(null); setChosenSlot(null); }}
+                          data-testid="staff-pick-any"
+                          className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                            !chosenStaffId ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                          }`}
+                        >Any</button>
+                        {eligibleStaff.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => { setChosenStaffId(m.id); setChosenSlot(null); }}
+                            data-testid={`staff-pick-${m.id}`}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                              chosenStaffId === m.id ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                            }`}
+                          >{m.name}{m.position ? ` · ${m.position}` : ""}</button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <CalendarUI
                   mode="single"
                   selected={date}
