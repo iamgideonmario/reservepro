@@ -275,6 +275,16 @@ class GoogleSessionIn(BaseModel):
     role: Optional[Literal["owner", "customer"]] = None  # only used at first login
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str
+    password: str = Field(min_length=6)
+
+
+
 class UserOut(BaseModel):
     user_id: str
     email: str
@@ -430,6 +440,7 @@ async def startup_event():
     await db.banners.create_index("placement")
     await db.site_settings.create_index("id", unique=True)
     await db.staff.create_index("business_id")
+    await db.password_resets.create_index("token", unique=True)
 
     # Seed default packages and site settings first
     await seed_packages()
@@ -617,9 +628,80 @@ async def auth_me(user: dict = Depends(get_current_user)):
     return (await serialize_user(user)).model_dump()
 
 
+@api.post("/auth/forgot-password")
+async def forgot_password(input: ForgotPasswordIn):
+    email = input.email.lower().strip()
+    user = await db.users.find_one({"email": email}, {"_id": 0})
+    # Always respond ok to avoid user-enumeration; only generate token if user exists & has password auth
+    if user and user.get("auth_provider", "local") == "local":
+        token = secrets.token_urlsafe(24)
+        expires = (now_utc() + timedelta(hours=2)).isoformat()
+        await db.password_resets.insert_one({
+            "token": token,
+            "user_id": user["user_id"],
+            "email": email,
+            "expires_at": expires,
+            "used": False,
+            "created_at": now_utc().isoformat(),
+        })
+        await mock_email(
+            to=email,
+            subject="Reset your ReservePro password",
+            body=f"Hi {user.get('name','there')},\n\nClick the link to reset your password (expires in 2 hours):\n/reset-password/{token}",
+        )
+    return {"ok": True, "message": "If an account exists, a reset email has been sent."}
+
+
+@api.get("/auth/reset-password/{token}")
+async def preview_reset(token: str):
+    rec = await db.password_resets.find_one({"token": token}, {"_id": 0})
+    if not rec or rec.get("used"):
+        raise HTTPException(status_code=404, detail="Invalid or used reset link")
+    expires = rec.get("expires_at")
+    if expires:
+        try:
+            exp = datetime.fromisoformat(expires)
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp < now_utc():
+                raise HTTPException(status_code=410, detail="Reset link expired")
+        except ValueError:
+            pass
+    return {"email": rec["email"]}
+
+
+@api.post("/auth/reset-password")
+async def reset_password(input: ResetPasswordIn, response: Response):
+    rec = await db.password_resets.find_one({"token": input.token}, {"_id": 0})
+    if not rec or rec.get("used"):
+        raise HTTPException(status_code=404, detail="Invalid or used reset link")
+    expires = rec.get("expires_at")
+    if expires:
+        try:
+            exp = datetime.fromisoformat(expires)
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp < now_utc():
+                raise HTTPException(status_code=410, detail="Reset link expired")
+        except ValueError:
+            pass
+    user = await db.users.find_one({"user_id": rec["user_id"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    await db.users.update_one(
+        {"user_id": user["user_id"]},
+        {"$set": {"password_hash": hash_password(input.password), "auth_provider": "local"}},
+    )
+    await db.password_resets.update_one({"token": input.token}, {"$set": {"used": True, "used_at": now_utc().isoformat()}})
+    # Auto-login
+    token = create_access_token(user["user_id"], user["email"])
+    set_auth_cookie(response, token, ACCESS_TOKEN_MINUTES * 60)
+    user_after = await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "password_hash": 0})
+    return {"user": (await serialize_user(user_after)).model_dump(), "token": token}
+
+
 @api.post("/auth/google/session")
 async def auth_google_session(input: GoogleSessionIn, response: Response):
-    """Exchange Emergent Google session_id for our session token."""
     try:
         r = requests.get(
             EMERGENT_AUTH_SESSION_URL,

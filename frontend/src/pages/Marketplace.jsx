@@ -4,8 +4,15 @@ import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { api, fileUrl } from "@/lib/api";
-import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap } from "lucide-react";
+import { api, fileUrl, businessImage } from "@/lib/api";
+import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap, MousePointerClick, CalendarDays, MailCheck, LayoutGrid } from "lucide-react";
+
+const HERO_TILES = [
+  { src: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=70&auto=format&fit=crop", title: "Bloom Hair Studio", sub: "Beauty · Brooklyn", alt: "Hair salon" },
+  { src: "https://images.unsplash.com/photo-1571902943202-507ec2618e8f?w=600&q=70&auto=format&fit=crop", title: "Northside Fitness", sub: "Fitness · Manhattan", alt: "Gym" },
+  { src: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=600&q=70&auto=format&fit=crop", title: "Dr. Patel Clinic", sub: "Health · Queens", alt: "Clinic" },
+  { src: "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=600&q=70&auto=format&fit=crop", title: "MathPath Tutors", sub: "Education · Online", alt: "Tutoring" },
+];
 
 export default function Marketplace() {
   const [businesses, setBusinesses] = useState([]);
@@ -86,14 +93,16 @@ export default function Marketplace() {
               </div>
             </div>
 
-            <div className="relative">
+            <div className="relative hidden lg:block">
               <div className="absolute -inset-4 rounded-3xl bg-gradient-to-br from-emerald-200/40 to-teal-100/30 blur-2xl" />
               <div className="relative grid grid-cols-2 gap-4">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="rounded-2xl border border-zinc-200/70 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
-                    <div className="h-24 rounded-xl bg-gradient-to-br from-emerald-100 to-teal-100" />
-                    <div className="mt-3 h-3 w-3/4 rounded-full bg-zinc-200" />
-                    <div className="mt-2 h-2 w-1/2 rounded-full bg-zinc-100" />
+                {HERO_TILES.map((t) => (
+                  <div key={t.alt} className="overflow-hidden rounded-2xl border border-zinc-200/70 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+                    <img src={t.src} alt={t.alt} loading="lazy" className="h-28 w-full object-cover" />
+                    <div className="px-4 py-3">
+                      <p className="font-medium text-sm text-zinc-800">{t.title}</p>
+                      <p className="text-xs text-zinc-500">{t.sub}</p>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -123,6 +132,8 @@ export default function Marketplace() {
           </div>
         </div>
       </section>
+
+      <HowItWorks />
 
       {/* LISTING */}
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -239,13 +250,12 @@ function BusinessCard({ biz }) {
       data-testid={`business-card-${biz.slug}`}
     >
       <div className="relative h-40 overflow-hidden bg-gradient-to-br from-emerald-100 to-teal-100">
-        {biz.photo_url ? (
-          <img src={fileUrl(biz.photo_url)} alt={biz.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <span className="font-playfair text-4xl text-emerald-600/70">{biz.name?.[0] || "?"}</span>
-          </div>
-        )}
+        <img
+          src={businessImage(biz)}
+          alt={biz.name}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
         <div className="absolute right-3 top-3">
           <Badge className="bg-white/95 text-zinc-700 hover:bg-white shadow-sm">{biz.category}</Badge>
         </div>
@@ -264,6 +274,191 @@ function BusinessCard({ biz }) {
         </div>
       </div>
     </Link>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <section className="bg-gradient-to-b from-white via-emerald-50/30 to-white">
+      <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-24 lg:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">
+            <Sparkles className="h-3 w-3" /> How it works
+          </span>
+          <h2 className="mt-4 font-playfair text-3xl font-semibold text-zinc-900 sm:text-4xl">
+            From idea to booked in three taps
+          </h2>
+          <p className="mt-3 text-zinc-600">
+            Whether you're a customer or a business owner, every action takes seconds.
+          </p>
+        </div>
+
+        <div className="mt-12 grid gap-8 lg:grid-cols-2">
+          <FeatureBlock
+            icon={LayoutGrid}
+            badge="Step 1"
+            title="Browse local businesses"
+            body="Search by category or location. Filter by what you actually need. No accounts required to look around."
+            mockup={<MarketplaceMockup />}
+          />
+          <FeatureBlock
+            icon={MousePointerClick}
+            badge="Step 2"
+            title="Pick a service & staff"
+            body="Open a business profile, see services with photos and prices, and choose the staff member you'd like to see."
+            mockup={<BookingMockup />}
+            reverse
+          />
+          <FeatureBlock
+            icon={CalendarDays}
+            badge="Step 3"
+            title="Lock in a time"
+            body="Available slots appear in your timezone. Pick one, fill in your name and email, and you're confirmed."
+            mockup={<CalendarMockup />}
+          />
+          <FeatureBlock
+            icon={MailCheck}
+            badge="For owners"
+            title="Run your booking ops"
+            body="Dashboard for services, availability, team, plan, and analytics. Magic-link invites for staff. Built for scale."
+            mockup={<DashboardMockup />}
+            reverse
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FeatureBlock({ icon: Icon, badge, title, body, mockup, reverse }) {
+  return (
+    <div className={`grid items-center gap-6 rounded-3xl border border-zinc-200/70 bg-white p-6 shadow-sm sm:grid-cols-2 sm:p-8 ${reverse ? "sm:[&>*:first-child]:order-2" : ""}`}>
+      <div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+          <Icon className="h-3 w-3" /> {badge}
+        </span>
+        <h3 className="mt-3 font-playfair text-2xl font-semibold text-zinc-900">{title}</h3>
+        <p className="mt-2 text-sm text-zinc-600">{body}</p>
+      </div>
+      <BrowserFrame>{mockup}</BrowserFrame>
+    </div>
+  );
+}
+
+function BrowserFrame({ children }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 shadow-md">
+      <div className="flex items-center gap-1.5 border-b border-zinc-200 bg-white px-3 py-2">
+        <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+        <span className="ml-3 truncate rounded-md bg-zinc-100 px-2 py-0.5 text-[10px] text-zinc-500">reservepro.app/…</span>
+      </div>
+      <div className="bg-white p-3 sm:p-4">{children}</div>
+    </div>
+  );
+}
+
+function MarketplaceMockup() {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2 py-1.5">
+        <Search className="h-3 w-3 text-zinc-400" />
+        <span className="text-[10px] text-zinc-400">Search businesses…</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {HERO_TILES.slice(0, 4).map((t) => (
+          <div key={t.alt} className="overflow-hidden rounded-md border border-zinc-200">
+            <img src={t.src} alt="" loading="lazy" className="h-12 w-full object-cover" />
+            <div className="px-2 py-1">
+              <p className="truncate text-[10px] font-medium text-zinc-800">{t.title}</p>
+              <p className="text-[9px] text-zinc-500">{t.sub}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BookingMockup() {
+  return (
+    <div className="space-y-2">
+      <img src="https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=70&auto=format&fit=crop" alt="" loading="lazy" className="h-20 w-full rounded-md object-cover" />
+      <p className="font-playfair text-sm font-semibold text-zinc-900">Bloom Hair Studio</p>
+      <div className="space-y-1.5">
+        {[
+          { name: "Signature Haircut", time: "45 min", price: "$65" },
+          { name: "Hair Color", time: "90 min", price: "$150" },
+        ].map((s) => (
+          <div key={s.name} className="flex items-center justify-between rounded-md border border-zinc-200 px-2 py-1.5">
+            <div>
+              <p className="text-[10px] font-medium text-zinc-900">{s.name}</p>
+              <p className="text-[9px] text-zinc-500">{s.time}</p>
+            </div>
+            <span className="text-[10px] font-semibold text-emerald-700">{s.price}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-1.5">
+        <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-medium text-white">Any</span>
+        <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[9px] text-zinc-700">Jane</span>
+        <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[9px] text-zinc-700">Bob</span>
+      </div>
+    </div>
+  );
+}
+
+function CalendarMockup() {
+  return (
+    <div className="space-y-2">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Pick a date</p>
+      <div className="grid grid-cols-7 gap-1">
+        {["S","M","T","W","T","F","S"].map((d, i) => (
+          <span key={i} className="text-center text-[9px] text-zinc-400">{d}</span>
+        ))}
+        {Array.from({length: 21}).map((_, i) => (
+          <span key={i} className={`grid h-5 place-items-center rounded text-[9px] ${i===10 ? "bg-emerald-600 text-white" : i<3 ? "text-zinc-300" : "text-zinc-700 hover:bg-zinc-100"}`}>
+            {((i+15)%28)+1}
+          </span>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {["09:00","09:30","10:00","10:30","11:00","11:30"].map((t, i) => (
+          <span key={t} className={`rounded border px-1.5 py-1 text-center text-[10px] font-medium ${i===2 ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-200 text-zinc-700"}`}>{t}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DashboardMockup() {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-3 gap-1.5">
+        {[{l:"Bookings",v:"42"},{l:"Revenue",v:"$2.4k"},{l:"Staff",v:"4"}].map((s) => (
+          <div key={s.l} className="rounded-md border border-zinc-200 p-1.5">
+            <p className="text-[9px] text-zinc-500">{s.l}</p>
+            <p className="font-playfair text-sm font-semibold text-zinc-900">{s.v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-1.5">
+        {[
+          { n: "Sarah K.", svc: "Haircut", t: "10:00", color: "bg-emerald-100 text-emerald-700" },
+          { n: "Lina M.", svc: "Color", t: "11:30", color: "bg-amber-100 text-amber-700" },
+          { n: "Alex P.", svc: "Manicure", t: "14:00", color: "bg-indigo-100 text-indigo-700" },
+        ].map((b) => (
+          <div key={b.n} className="flex items-center justify-between rounded-md border border-zinc-200 px-2 py-1.5">
+            <div>
+              <p className="text-[10px] font-medium text-zinc-900">{b.n}</p>
+              <p className="text-[9px] text-zinc-500">{b.svc} · {b.t}</p>
+            </div>
+            <span className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${b.color}`}>confirmed</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 

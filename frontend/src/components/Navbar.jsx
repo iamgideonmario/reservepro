@@ -40,11 +40,11 @@ export default function Navbar() {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="gap-2" data-testid="user-menu-trigger">
+                <Button variant="ghost" className="gap-2 px-2 sm:px-3" data-testid="user-menu-trigger">
                   {user.picture ? (
                     <img src={user.picture} alt="" className="h-7 w-7 rounded-full object-cover" />
                   ) : (
@@ -52,18 +52,24 @@ export default function Navbar() {
                       {user.name?.[0]?.toUpperCase() || "U"}
                     </span>
                   )}
-                  <span className="hidden sm:inline text-sm">{user.name}</span>
+                  <span className="hidden text-sm sm:inline">{user.name}</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onClick={() => navigate("/")} className="md:hidden">
+                  <ShoppingBag className="mr-2 h-4 w-4" /> Marketplace
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate("/for-business")} className="md:hidden">
+                  <User2 className="mr-2 h-4 w-4" /> For business
+                </DropdownMenuItem>
                 {(user.role === "admin" || user.role === "super_admin") && (
                   <DropdownMenuItem onClick={() => navigate("/admin")} data-testid="menu-admin">
                     <ShieldCheck className="mr-2 h-4 w-4" /> Admin Console
                   </DropdownMenuItem>
                 )}
-                {user.role === "owner" ? (
+                {user.role === "owner" || user.memberships?.length > 0 ? (
                   <DropdownMenuItem onClick={() => navigate("/dashboard")} data-testid="menu-dashboard">
-                    <LayoutDashboard className="mr-2 h-4 w-4" /> Owner Dashboard
+                    <LayoutDashboard className="mr-2 h-4 w-4" /> Dashboard
                   </DropdownMenuItem>
                 ) : (
                   <DropdownMenuItem onClick={() => navigate("/my-bookings")} data-testid="menu-my-bookings">
@@ -81,12 +87,12 @@ export default function Navbar() {
             </DropdownMenu>
           ) : (
             <>
-              <Button variant="ghost" onClick={() => navigate("/login")} data-testid="nav-login">
+              <Button variant="ghost" onClick={() => navigate("/login")} className="px-2 text-sm sm:px-3" data-testid="nav-login">
                 Log in
               </Button>
               <Button
                 onClick={() => navigate("/register")}
-                className="bg-emerald-600 hover:bg-emerald-700"
+                className="bg-emerald-600 hover:bg-emerald-700 px-3 text-sm sm:px-4"
                 data-testid="nav-register"
               >
                 Sign up

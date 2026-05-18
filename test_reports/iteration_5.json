@@ -1,0 +1,59 @@
+{
+  "summary": "Phase B-3 (forgot/reset password + image polish + How it works marketing) — full backend + frontend testing. Backend: NEW test_forgot_password.py 15/15 PASS. Overall suite 98/101 (3 pre-existing regressions carried over from iteration 4, unrelated to B-3). Frontend: All required data-testids present and wired up correctly. /login → /forgot-password navigation works, email submit shows success state, /reset-password/:token preview + form render correctly, Marketplace home shows 'How it works' section and BusinessCard placeholder images (39 imgs total), ForBusiness hero shows Unsplash side image + '+18 bookings' stats badge. No new lint errors observed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/staff (customer)", "issue": "Pre-existing: returns 400 instead of 403 (carried over from iteration 4)."},
+      {"endpoint": "GET /api/me/stats", "issue": "Pre-existing: limit_services = None for paid owner; test expected 10 (carried over)."},
+      {"endpoint": "POST /api/bookings (test_booking_with_assigned_staff)", "issue": "Pre-existing flaky test: hit 'Time slot is no longer available' — accumulated test bookings on the demo business now collide on the chosen 10:00 slot. Test data cleanup needed, not a B-3 issue."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_checks": [
+    "POST /api/auth/forgot-password with nonexistent email → 200 {ok:true,message:...}",
+    "POST /api/auth/forgot-password with existing local user → 200 AND row in db.mock_emails with /reset-password/{token}",
+    "POST /api/auth/forgot-password with admin (owner) email → 200 (no enumeration)",
+    "POST /api/auth/forgot-password with malformed email → 422 (Pydantic EmailStr)",
+    "GET /api/auth/reset-password/{invalid} → 404",
+    "GET /api/auth/reset-password/{valid} → 200 {email: <lowercase>}",
+    "POST /api/auth/reset-password with password<6 → 422",
+    "POST /api/auth/reset-password with invalid token → 404",
+    "POST /api/auth/reset-password happy path → 200 {user, token}; old pw → 401; new pw login → 200 (auto-login + persistence verified)",
+    "Re-using reset token → 404 (marked used)",
+    "Regression: /api/auth/login (owner), /api/marketplace/businesses, /api/site/settings, /api/site/packages, /api/mock-emails all 200",
+    "FRONTEND /login: data-testid='login-forgot-link' visible and routes to /forgot-password",
+    "FRONTEND /forgot-password: data-testid='forgot-email' + 'forgot-submit' render; submit shows success state",
+    "FRONTEND /reset-password/:token: data-testid='reset-password', 'reset-confirm', 'reset-submit' all render after token preview fetch",
+    "FRONTEND Marketplace home: 'How it works' section text visible after scrolling past hero; 39 <img> elements (real images on business cards via businessImage helper)",
+    "FRONTEND /for-business: Unsplash hero image + decorative 'THIS WEEK +18 bookings' stats badge visible"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_forgot_password.py",
+    "/app/test_reports/pytest/iteration_5_results.xml"
+  ],
+  "action_items": [
+    "Optional (not B-3 scope): clear accumulated TEST_ bookings on Acme demo business and re-run test_phase_b_invites::test_booking_with_assigned_staff (currently flakes on 10:00 slot due to historical bookings).",
+    "Optional: address the 3 pre-existing regressions previously surfaced in iteration_4 (customer→/me/staff returning 400 instead of 403; /me/stats limit_services None; rescheduled booking slot collision)."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/server.py:631-700 — forgot/reset endpoints look clean: lowercase normalization, secrets.token_urlsafe(24), 2-hour expiry, used flag, auto-login via create_access_token + set_auth_cookie, password_hash bcrypt. Good shape.",
+    "/app/backend/server.py:632 — forgot-password only generates a token when user.auth_provider == 'local' (Google-only users skipped) → prevents resetting Google sessions, good. But endpoint still returns 200, preserving non-enumeration. Verified.",
+    "/app/backend/server.py:443 — db.password_resets.create_index('token', unique=True) ensures token uniqueness.",
+    "Minor: /api/auth/reset-password/{token} (preview) raises 410 on expiry but the same expiry check in POST also returns 410 — consistent. ValueError in datetime.fromisoformat is swallowed silently; OK since data is controlled by the server.",
+    "Note: reset_password endpoint also flips auth_provider to 'local' even if the user was originally Google. This shouldn't normally fire (because forgot-password only emits tokens for local users), but defensive — keep an eye on edge case where a token was issued before a user re-linked Google.",
+    "Frontend ResetPassword.jsx imports `setAuthFromGoogle` as a generic auth setter — naming is misleading; consider renaming to `setAuthSession` for clarity (not a bug)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_forgot_password.py (new, 15 tests, all passing)"
+  ],
+  "success_rate": {"backend": "100% on B-3 suite (15/15); 97% overall (98/101, 3 pre-existing fails)", "frontend": "100% on B-3 UI surface (forgot link, forgot form, reset form, how-it-works, ForBusiness hero, business card images)"},
+  "test_credentials": "admin@reservepro.com/admin123456 (owner), jane@acme.com/jane12345 (manager), superadmin@reservepro.com/superadmin123456",
+  "seed_data_creation": "Several TEST_ prefixed users registered (forgot/preview/reset/reuse/short) during backend tests — these remain in db.users (no delete endpoint exposed). Reset-password rows accumulate in db.password_resets. mock_emails grows with each forgot-password.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase B-3 fully verified. db.users has many TEST_*@example.com accounts from this run; db.password_resets accumulates per forgot-password call. To find latest token for a TEST email, GET /api/mock-emails — emails are stored lowercased so compare via .lower(). The auto-login on reset works: returns {user, token} and sets session_token cookie. The 'How it works' section uses BrowserFrame mockups; businessImage() picks Unsplash photos by category. Pre-existing iteration_4 frontend bug (myRole undefined in OwnerDashboard) was outside B-3 scope and not retested here."
+}

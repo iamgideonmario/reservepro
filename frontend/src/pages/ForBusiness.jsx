@@ -12,29 +12,45 @@ export default function ForBusiness() {
       <section className="relative overflow-hidden border-b border-zinc-200/70 bg-gradient-to-b from-emerald-50/70 to-white">
         <div className="absolute -top-40 -left-12 -z-10 h-[480px] w-[480px] rounded-full bg-emerald-200/40 blur-3xl" />
         <div className="absolute -bottom-32 right-10 -z-10 h-[420px] w-[420px] rounded-full bg-teal-200/30 blur-3xl" />
-        <div className="mx-auto max-w-6xl px-4 py-20 text-center sm:px-6 lg:py-28">
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">
-            <Sparkles className="h-3 w-3" /> For business owners
-          </span>
-          <h1 className="mt-5 font-playfair text-4xl font-semibold leading-tight text-zinc-900 sm:text-5xl lg:text-6xl">
-            Take bookings.
-            <br />
-            <span className="text-emerald-600">Skip the back-and-forth.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-base text-zinc-600 sm:text-lg">
-            Set up your business profile in minutes. Share one link. Customers pick a service and time — you stay focused on the work.
-          </p>
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Link to="/register?role=owner">
-              <Button size="lg" className="h-12 px-6 bg-emerald-600 hover:bg-emerald-700" data-testid="for-business-cta">
-                Start free <ArrowRight className="ml-1 h-4 w-4" />
-              </Button>
-            </Link>
-            <Link to="/login">
-              <Button size="lg" variant="outline" className="h-12 px-6 border-zinc-300">Log in</Button>
-            </Link>
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-24">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">
+              <Sparkles className="h-3 w-3" /> For business owners
+            </span>
+            <h1 className="mt-5 font-playfair text-4xl font-semibold leading-tight text-zinc-900 sm:text-5xl lg:text-6xl">
+              Take bookings.
+              <br />
+              <span className="text-emerald-600">Skip the back-and-forth.</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base text-zinc-600 sm:text-lg">
+              Set up your business profile in minutes. Share one link. Customers pick a service and time — you stay focused on the work.
+            </p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Link to="/register?role=owner">
+                <Button size="lg" className="h-12 w-full px-6 bg-emerald-600 hover:bg-emerald-700 sm:w-auto" data-testid="for-business-cta">
+                  Start free <ArrowRight className="ml-1 h-4 w-4" />
+                </Button>
+              </Link>
+              <Link to="/login">
+                <Button size="lg" variant="outline" className="h-12 w-full px-6 border-zinc-300 sm:w-auto">Log in</Button>
+              </Link>
+            </div>
+            <p className="mt-3 text-xs text-zinc-500">No credit card required · Upgrade any time</p>
           </div>
-          <p className="mt-3 text-xs text-zinc-500">No credit card required · Upgrade any time</p>
+          <div className="relative">
+            <div className="absolute -inset-4 rounded-3xl bg-gradient-to-br from-emerald-200/40 to-teal-100/30 blur-2xl" />
+            <img
+              src="https://images.unsplash.com/photo-1556761175-5973dc0f32e7?w=1000&q=70&auto=format&fit=crop"
+              alt="Business owner taking bookings"
+              loading="lazy"
+              className="relative h-[320px] w-full rounded-3xl border border-zinc-200/70 object-cover shadow-md sm:h-[420px]"
+            />
+            <div className="absolute -bottom-5 -left-5 hidden rounded-2xl border border-zinc-200 bg-white p-3 shadow-md sm:block">
+              <p className="text-[10px] uppercase tracking-wide text-zinc-500">This week</p>
+              <p className="font-playfair text-2xl font-bold text-emerald-700">+18 bookings</p>
+              <p className="text-xs text-zinc-500">vs last week +24%</p>
+            </div>
+          </div>
         </div>
       </section>
 

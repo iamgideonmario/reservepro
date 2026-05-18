@@ -14,6 +14,8 @@ import MyBookings from "@/pages/MyBookings";
 import ForBusiness from "@/pages/ForBusiness";
 import AdminDashboard from "@/pages/AdminDashboard";
 import AcceptInvite from "@/pages/AcceptInvite";
+import ForgotPassword from "@/pages/ForgotPassword";
+import ResetPassword from "@/pages/ResetPassword";
 
 function ProtectedRoute({ children, role }) {
   const { user, loading } = useAuth();
@@ -57,6 +59,8 @@ function AppRouter() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password/:token" element={<ResetPassword />} />
 
       <Route path="/onboarding" element={
         <ProtectedRoute role="owner"><Onboarding /></ProtectedRoute>
