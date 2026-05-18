@@ -820,7 +820,9 @@ async def list_my_services(user: dict = Depends(get_current_user)):
 async def create_service(input: ServiceIn, user: dict = Depends(get_current_user)):
     biz, role = await resolve_business_for_user(user)
     if not biz:
-        raise HTTPException(status_code=400, detail="Create a business profile first")
+        if user.get("role") == "owner":
+            raise HTTPException(status_code=400, detail="Create a business profile first")
+        raise HTTPException(status_code=403, detail="Owner or business member only")
     require_write_role(role)
     # Use the owner's package for limits
     owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
@@ -1856,11 +1858,13 @@ class StaffUpdate(BaseModel):
 
 @api.get("/me/staff")
 async def list_staff(user: dict = Depends(get_current_user)):
-    require_owner(user)
-    biz = await get_owner_business(user["user_id"])
+    biz, role = await resolve_business_for_user(user)
     if not biz:
         return []
     items = await db.staff.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    if not role_can_write(role):
+        for it in items:
+            it.pop("invite_token", None)
     return items
 
 
@@ -1868,7 +1872,9 @@ async def list_staff(user: dict = Depends(get_current_user)):
 async def create_staff(input: StaffIn, user: dict = Depends(get_current_user)):
     biz, role = await resolve_business_for_user(user)
     if not biz:
-        raise HTTPException(status_code=400, detail="Create a business profile first")
+        if user.get("role") == "owner":
+            raise HTTPException(status_code=400, detail="Create a business profile first")
+        raise HTTPException(status_code=403, detail="Owner or business member only")
     require_write_role(role)
     owner = await db.users.find_one({"user_id": biz["owner_id"]}, {"_id": 0}) or user
     pkg = await get_package_for_user(owner)
@@ -2005,8 +2011,7 @@ async def accept_invite(token: str, user: dict = Depends(get_current_user)):
             "$set": {
                 "user_id": user["user_id"],
                 "accepted_at": now_utc().isoformat(),
-            },
-            "$unset": {"invite_token": "", "invite_expires_at": ""},
+            }
         },
     )
     biz = await db.businesses.find_one({"id": member["business_id"]}, {"_id": 0, "name": 1, "slug": 1})

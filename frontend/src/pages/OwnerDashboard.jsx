@@ -55,6 +55,8 @@ export default function OwnerDashboard() {
   const [stats, setStats] = useState(null);
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
+  const myRole = biz?.my_role || (user?.role === "owner" ? "owner" : null);
+  const canWrite = myRole === "owner" || myRole === "manager";
 
   const reload = async () => {
     const [b, s, bk, st, stf] = await Promise.all([

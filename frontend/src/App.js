@@ -62,7 +62,7 @@ function AppRouter() {
         <ProtectedRoute role="owner"><Onboarding /></ProtectedRoute>
       } />
       <Route path="/dashboard" element={
-        <ProtectedRoute role="owner"><OwnerDashboard /></ProtectedRoute>
+        <ProtectedRoute><OwnerDashboard /></ProtectedRoute>
       } />
       <Route path="/my-bookings" element={
         <ProtectedRoute><MyBookings /></ProtectedRoute>
