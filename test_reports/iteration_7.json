@@ -1,0 +1,38 @@
+{
+  "summary": "Phase D frontend testing — Real emails (Resend) + .ics calendar + owner review replies + Payments tab. All new features verified end-to-end on the preview URL. Owner Reviews tab (tab-reviews) lists 4 reviews (1 pre-replied + 3 un-replied); clicking reply-btn-{id} opens reply-input textarea; submit triggers toast 'Reply posted' and owner-reply-{id} box appears inline. Public page /b/acme-salon-spa reviews-section shows my new reply in a green box (review-reply-{id}) with 'Response from Acme Salon & Spa' header. ManageBooking page for a fresh booking shows the emerald confirmation banner mentioning 'confirmation email with a calendar invite', add-to-calendar-btn whose parent anchor href = `{BASE}/api/bookings/manage/{token}/calendar.ics` — GET on that URL returns 200 text/calendar with body starting `BEGIN:VCALENDAR\\nVERSION:2.0\\nPRODID:-//ReservePro//Booking//EN`. Review submission from booking page (star-5 + review-comment + submit-review) works — submitted-review-stars is rendered afterwards. Payments tab (tab-payments) shows payments-panel with 5 transactions (1 paid + 4 pending) with correct status badges; clicking receipt-btn-* opens receipt-dialog with Item ('Featured Spotlight (30 days)'), Amount ($49.00), Date, Status (paid), Reference (cs_test_...). Backend spot-checks (curl): GET /api/mock-emails returns 50 items with delivery field ('sent' for iamgideonmario@gmail.com, 'failed' for other emails — expected on Resend free tier); POST /api/me/reviews/{id}/reply with no auth → 401; same as testuser@acme.com (viewer) → 403.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "passed_checks": [
+    "GET /api/mock-emails → 50 entries; delivery='sent' for iamgideonmario@gmail.com, 'failed' or None for others (log-and-continue design per Resend free tier)",
+    "POST /api/me/reviews/rev_.../reply without Authorization → 401",
+    "POST /api/me/reviews/rev_.../reply as viewer (testuser@acme.com) → 403",
+    "POST /api/bookings creates a booking; GET /api/bookings/manage/{token}/calendar.ics → 200 Content-Type: text/calendar; body starts with 'BEGIN:VCALENDAR'",
+    "UI /booking/{token}: banner 'A confirmation email with a calendar invite is on its way.' visible; add-to-calendar-btn present; parent <a href> ends with /calendar.ics",
+    "UI /booking/{token}: star-5 click + review-comment fill + submit-review → submitted-review-stars renders (review persisted)",
+    "UI /dashboard tab-reviews: owner-reviews-panel loads 4 reviews with 5-star icons, author + service + date; 1 already-replied (owner-reply-*) + 3 un-replied (reply-btn-*)",
+    "UI reply flow: click reply-btn-{id} → reply-input-{id} textarea → type reply → click reply-submit-{id} → toast 'Reply posted' + owner-reply-{id} green box appears with reply text",
+    "UI /b/acme-salon-spa reviews-section: review-reply-{id} green box shown with 'Response from Acme Salon & Spa' header + reply text",
+    "UI /dashboard tab-payments: payments-panel table with 5 rows, status badges (paid = emerald, pending = amber); receipt-btn-* only on paid row; receipt-dialog opens with Item/Amount/Date/Status/Reference fields; Close button dismisses"
+  ],
+  "test_report_links": ["/app/backend/tests/test_reservepro_phase_c.py"],
+  "action_items": [
+    "Minor UX: OwnerDashboard receipt-dialog has TWO 'Close' controls in the DOM — the DialogFooter Close Button plus the shadcn built-in top-right ×  (aria-label='Close'). Not a bug, but consider removing the redundant DialogFooter Close button or renaming it to 'Done' for cleaner UX / avoid duplicate accessible name.",
+    "Housekeeping: The acme-salon-spa business now has ~5 reviews (4 real + 1 new TEST_UI review created during this run) and 2 replies (1 pre-existing + 1 new TEST_OwnerReply). Data is realistic — no cleanup needed unless main agent wants to trim TEST_* entries.",
+    "Consider having ManageBooking prefetch calendar.ics eagerly or show a preview of the ICS file, since Resend delivery to non-owner emails always fails on free tier and the .ics link becomes the primary calendar path."
+  ],
+  "critical_code_review_comments": [
+    "OwnerDashboard.jsx line 940: DialogFooter has <Button>Close</Button> that duplicates shadcn DialogContent's built-in ×  close (both have accessible name 'Close'). Trivial a11y issue — either remove the manual one or set aria-label on the built-in.",
+    "OwnerDashboard.jsx PaymentsPanel groups all payments into a single table without pagination — fine now but will need paging when txn count grows.",
+    "ManageBooking.jsx add-to-calendar uses direct <a href={API}/…/calendar.ics download> — works, but note the browser will get 'text/calendar' with content-disposition… backend returns Content-Type text/calendar; charset=utf-8 which iOS/Android will typically handle as an event import. Consider adding Content-Disposition: attachment; filename=booking.ics on the backend to force download consistently.",
+    "ReviewsPanel does not paginate either — same note as Payments.",
+    "reply.author_name on public page relies on backend embedding business_name in review.reply.author_name — verified correct via UI ('Response from Acme Salon & Spa'). Good."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (3/3 spot-checks)", "frontend": "100% on Phase-D surface (reviews reply + public reply box + payments + receipt + .ics + calendar btn + review submission)"},
+  "test_credentials": "admin@reservepro.com/admin123456 (owner); testuser@acme.com/pass1234 (viewer, used for 403 check)",
+  "seed_data_creation": "Created 1 fresh guest booking (bk_aee51c20ac6d, guest TEST_Rev_b669c8, 2026-08-31 09:00, Signature Haircut) on acme-salon-spa via API. Submitted 1 review (5-star, TEST_UI_review_* comment) on that booking. Owner then posted 1 public reply (TEST_OwnerReply_*) to a previously un-replied review. All data preserved per instructions — acme-salon-spa business + its reviews were NOT deleted.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase D verified. All new testids present and working: tab-reviews, owner-reviews-panel, owner-review-{id}, reply-btn-{id}, reply-input-{id}, reply-submit-{id}, owner-reply-{id}, review-reply-{id}, tab-payments, payments-panel, payment-row-*, receipt-btn-*, receipt-dialog, add-to-calendar-btn. Resend free-tier delivery limitation is by-design — do NOT flag delivery:'failed' for non-owner emails as a bug. If main agent wants to fully test email delivery, either upgrade Resend or verify iamgideonmario@gmail.com receives them. Only optional cleanup: OwnerDashboard receipt-dialog has duplicate 'Close' accessible names (see action_items).",
+  "rca of the issue": "N/A — no bugs found in Phase D features."
+}

@@ -28,6 +28,7 @@
 - Google OAuth via Emergent: no password to manage
 - Auth uses httpOnly cookie AND `Authorization: Bearer <token>` from login/register response
 - Stripe test card: 4242 4242 4242 4242, any future expiry/CVC, full billing address required
+- Resend email key in backend/.env (RESEND_API_KEY); free tier delivers ONLY to iamgideonmario@gmail.com; other recipients log delivery:'failed' in db.mock_emails (expected)
 
 ## Auth + invite flow
 1. Owner adds staff with email via `POST /api/me/staff` (role: manager/staff/viewer)

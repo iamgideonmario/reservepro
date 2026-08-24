@@ -186,8 +186,10 @@ export default function OwnerDashboard() {
             <TabsTrigger value="availability" data-testid="tab-availability">Availability</TabsTrigger>
             <TabsTrigger value="bookings" data-testid="tab-bookings">Bookings</TabsTrigger>
             <TabsTrigger value="staff" data-testid="tab-staff">Staff</TabsTrigger>
+            <TabsTrigger value="reviews" data-testid="tab-reviews">Reviews</TabsTrigger>
             <TabsTrigger value="profile" data-testid="tab-profile">Profile</TabsTrigger>
             <TabsTrigger value="plan" data-testid="tab-plan">Plan</TabsTrigger>
+            <TabsTrigger value="payments" data-testid="tab-payments">Payments</TabsTrigger>
           </TabsList>
 
           <TabsContent value="services" className="mt-6">
@@ -206,12 +208,20 @@ export default function OwnerDashboard() {
             <StaffPanel staff={staff} reload={reload} stats={stats} />
           </TabsContent>
 
+          <TabsContent value="reviews" className="mt-6">
+            <ReviewsPanel />
+          </TabsContent>
+
           <TabsContent value="profile" className="mt-6">
             <ProfilePanel biz={biz} reload={reload} />
           </TabsContent>
 
           <TabsContent value="plan" className="mt-6">
             <PlanPanel user={user} refreshUser={refreshUser} reload={reload} stats={stats} />
+          </TabsContent>
+
+          <TabsContent value="payments" className="mt-6">
+            <PaymentsPanel />
           </TabsContent>
         </Tabs>
       </div>
@@ -780,6 +790,156 @@ function FeaturedPanel() {
           {active ? `Extend ${days} days — $${price}` : `Get Featured — $${price}`}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/* ------------- Reviews ------------- */
+function ReviewsPanel() {
+  const [reviews, setReviews] = useState(null);
+  const [replyingId, setReplyingId] = useState(null);
+  const [replyText, setReplyText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => api.get("/me/reviews").then((r) => setReviews(r.data)).catch(() => setReviews([]));
+  useEffect(() => { load(); }, []);
+
+  const submitReply = async (id) => {
+    if (!replyText.trim()) return;
+    setBusy(true);
+    try {
+      await api.post(`/me/reviews/${id}/reply`, { text: replyText.trim() });
+      toast.success("Reply posted");
+      setReplyingId(null);
+      setReplyText("");
+      load();
+    } catch (e) {
+      toast.error(formatErr(e.response?.data?.detail));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!reviews) return <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />;
+
+  return (
+    <div className="space-y-4" data-testid="owner-reviews-panel">
+      {reviews.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-12 text-center text-sm text-zinc-500" data-testid="no-owner-reviews">
+          No reviews yet. Once customers review their bookings, they'll show up here.
+        </div>
+      )}
+      {reviews.map((r) => (
+        <div key={r.id} className="rounded-2xl border border-zinc-200/70 bg-white p-5" data-testid={`owner-review-${r.id}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-zinc-900">{r.author_name}</p>
+              <p className="text-xs text-zinc-500">{r.service_name} · {new Date(r.created_at).toLocaleDateString()}</p>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Star key={n} className={`h-4 w-4 ${n <= r.rating ? "fill-amber-400 text-amber-400" : "text-zinc-200"}`} />
+              ))}
+            </div>
+          </div>
+          {r.comment && <p className="mt-2 text-sm text-zinc-700">{r.comment}</p>}
+
+          {r.reply ? (
+            <div className="mt-3 rounded-xl border-l-4 border-emerald-500 bg-emerald-50/60 p-3" data-testid={`owner-reply-${r.id}`}>
+              <p className="text-xs font-semibold text-emerald-800">Your reply · {new Date(r.reply.replied_at).toLocaleDateString()}</p>
+              <p className="mt-1 text-sm text-zinc-700">{r.reply.text}</p>
+            </div>
+          ) : replyingId === r.id ? (
+            <div className="mt-3">
+              <Textarea rows={2} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a public reply…" data-testid={`reply-input-${r.id}`} />
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" onClick={() => submitReply(r.id)} disabled={busy} className="bg-emerald-600 hover:bg-emerald-700" data-testid={`reply-submit-${r.id}`}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Post reply"}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => { setReplyingId(null); setReplyText(""); }}>Cancel</Button>
+              </div>
+            </div>
+          ) : (
+            <Button size="sm" variant="outline" className="mt-3 border-zinc-300" onClick={() => { setReplyingId(r.id); setReplyText(""); }} data-testid={`reply-btn-${r.id}`}>
+              Reply publicly
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ------------- Payments ------------- */
+function PaymentsPanel() {
+  const [txns, setTxns] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+
+  useEffect(() => {
+    api.get("/me/payments").then((r) => setTxns(r.data)).catch(() => setTxns([]));
+  }, []);
+
+  if (!txns) return <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />;
+
+  const statusStyle = (s) =>
+    s === "paid" ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+    : s === "pending" ? "bg-amber-100 text-amber-700 hover:bg-amber-100"
+    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-100";
+
+  return (
+    <div data-testid="payments-panel">
+      {txns.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-12 text-center text-sm text-zinc-500" data-testid="no-payments">
+          No payments yet. Plan upgrades and featured purchases will appear here.
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-zinc-200/70 bg-white">
+          <div className="hidden grid-cols-12 gap-3 border-b border-zinc-200/70 px-5 py-3 text-xs font-medium uppercase tracking-wide text-zinc-500 sm:grid">
+            <div className="col-span-3">Item</div>
+            <div className="col-span-3">Date</div>
+            <div className="col-span-2">Amount</div>
+            <div className="col-span-2">Status</div>
+            <div className="col-span-2"></div>
+          </div>
+          {txns.map((t) => (
+            <div key={t.session_id} className="grid grid-cols-2 items-center gap-3 border-b border-zinc-100 px-5 py-3 text-sm sm:grid-cols-12" data-testid={`payment-row-${t.session_id.slice(-8)}`}>
+              <div className="col-span-2 font-medium text-zinc-900 sm:col-span-3">
+                {t.item_type === "featured" ? "Featured Spotlight" : `${(t.package_slug || "Paid").replace(/^./, (c) => c.toUpperCase())} Plan`}
+                {t.item_type === "plan" && <span className="ml-1 text-xs font-normal text-zinc-400">(monthly)</span>}
+              </div>
+              <div className="text-zinc-600 sm:col-span-3">{new Date(t.created_at).toLocaleString()}</div>
+              <div className="font-medium sm:col-span-2">{formatPrice(t.amount, t.currency?.toUpperCase())}</div>
+              <div className="sm:col-span-2"><Badge className={statusStyle(t.payment_status)}>{t.payment_status}</Badge></div>
+              <div className="col-span-2 text-right sm:col-span-2">
+                {t.payment_status === "paid" && (
+                  <Button size="sm" variant="outline" className="border-zinc-300" onClick={() => setReceipt(t)} data-testid={`receipt-btn-${t.session_id.slice(-8)}`}>
+                    Receipt
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={!!receipt} onOpenChange={(o) => !o && setReceipt(null)}>
+        <DialogContent className="sm:max-w-md" data-testid="receipt-dialog">
+          <DialogHeader><DialogTitle className="font-playfair">Receipt</DialogTitle></DialogHeader>
+          {receipt && (
+            <div className="space-y-3 text-sm">
+              <div className="rounded-xl bg-zinc-50 p-4">
+                <div className="flex justify-between py-1"><span className="text-zinc-500">Item</span><span className="font-medium">{receipt.item_type === "featured" ? "Featured Spotlight (30 days)" : "Paid Plan (monthly)"}</span></div>
+                <div className="flex justify-between py-1"><span className="text-zinc-500">Amount</span><span className="font-medium">{formatPrice(receipt.amount, receipt.currency?.toUpperCase())}</span></div>
+                <div className="flex justify-between py-1"><span className="text-zinc-500">Date</span><span className="font-medium">{new Date(receipt.created_at).toLocaleString()}</span></div>
+                <div className="flex justify-between py-1"><span className="text-zinc-500">Status</span><span className="font-medium capitalize">{receipt.payment_status}</span></div>
+                <div className="flex justify-between gap-4 py-1"><span className="text-zinc-500">Reference</span><span className="truncate font-mono text-xs">{receipt.session_id}</span></div>
+              </div>
+              <p className="text-xs text-zinc-400">Paid via Stripe. A Stripe email receipt is also sent to your billing email.</p>
+            </div>
+          )}
+          <DialogFooter><Button variant="outline" onClick={() => setReceipt(null)}>Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

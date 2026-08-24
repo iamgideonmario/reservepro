@@ -18,6 +18,8 @@ import re
 import io
 import math
 import asyncio
+import base64
+from zoneinfo import ZoneInfo
 import uuid
 import json
 import logging
@@ -29,6 +31,7 @@ import bcrypt
 import jwt
 import requests
 import stripe
+import resend
 from fastapi import (
     FastAPI,
     APIRouter,
@@ -489,18 +492,97 @@ async def shutdown_event():
 
 
 # ---------------------------------------------------------------------------
-# Mock email
+# Email (Resend) + calendar invites
 # ---------------------------------------------------------------------------
-async def mock_email(to: str, subject: str, body: str):
+resend.api_key = os.environ.get("RESEND_API_KEY")
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "onboarding@resend.dev")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "")
+
+
+URL_RE = re.compile(r"(https?://[^\s]+)")
+LINK_TPL = r'<a href="\1" style="color:#059669;">\1</a>'
+
+
+def _email_html(subject: str, body: str) -> str:
+    lines = "".join(
+        f'<p style="margin:0 0 12px 0;">{URL_RE.sub(LINK_TPL, ln)}</p>' if ln.strip() else "<br/>"
+        for ln in body.split("\n")
+    )
+    return f"""<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 0;">
+<tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;font-family:Georgia,serif;">
+<tr><td style="background:#059669;padding:18px 28px;"><span style="color:#ffffff;font-size:20px;font-weight:bold;">ReservePro</span></td></tr>
+<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#27272a;font-size:14px;line-height:1.6;">
+<h2 style="margin:0 0 16px 0;font-size:18px;color:#18181b;">{subject}</h2>
+{lines}
+</td></tr>
+<tr><td style="padding:16px 28px;background:#fafafa;font-family:Arial,sans-serif;font-size:11px;color:#a1a1aa;">Sent by ReservePro — the booking marketplace.</td></tr>
+</table>
+</td></tr></table>"""
+
+
+async def send_email(to: str, subject: str, body: str, attachments: Optional[list] = None):
+    """Log the email, then deliver via Resend (best-effort, never raises)."""
     doc = {
         "id": str(uuid.uuid4()),
         "to": to,
         "subject": subject,
         "body": body,
         "sent_at": now_utc().isoformat(),
+        "delivery": "pending",
     }
     await db.mock_emails.insert_one(doc)
-    logger.info(f"[MOCK EMAIL] to={to} subj={subject}")
+    if not resend.api_key:
+        return
+    params = {"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": _email_html(subject, body)}
+    if attachments:
+        params["attachments"] = attachments
+    try:
+        result = await asyncio.to_thread(resend.Emails.send, params)
+        await db.mock_emails.update_one({"id": doc["id"]}, {"$set": {"delivery": "sent", "resend_id": result.get("id")}})
+        logger.info(f"[EMAIL SENT] to={to} subj={subject}")
+    except Exception as e:
+        await db.mock_emails.update_one({"id": doc["id"]}, {"$set": {"delivery": "failed", "error": str(e)}})
+        logger.warning(f"[EMAIL FAILED] to={to} subj={subject}: {e}")
+
+
+async def mock_email(to: str, subject: str, body: str, attachments: Optional[list] = None):
+    await send_email(to, subject, body, attachments)
+
+
+def build_booking_ics(b: dict) -> str:
+    tz_name = b.get("viewer_timezone") or "UTC"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = timezone.utc
+    start = datetime.strptime(f"{b['date']} {b['start_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=tz).astimezone(timezone.utc)
+    end = datetime.strptime(f"{b['date']} {b['end_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=tz).astimezone(timezone.utc)
+    fmt = "%Y%m%dT%H%M%SZ"
+    manage_url = f"{FRONTEND_URL}/booking/{b['manage_token']}" if FRONTEND_URL else ""
+    return "\r\n".join([
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ReservePro//Booking//EN",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        f"UID:{b['id']}@reservepro",
+        f"DTSTAMP:{now_utc().strftime(fmt)}",
+        f"DTSTART:{start.strftime(fmt)}",
+        f"DTEND:{end.strftime(fmt)}",
+        f"SUMMARY:{b['service_name']} at {b['business_name']}",
+        f"DESCRIPTION:Booking for {b.get('guest_name','')}. Manage: {manage_url}",
+        f"URL:{manage_url}",
+        "STATUS:CONFIRMED",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ])
+
+
+def ics_attachment(b: dict) -> list:
+    ics = build_booking_ics(b)
+    return [{"filename": "booking.ics", "content": base64.b64encode(ics.encode()).decode()}]
 
 
 # ---------------------------------------------------------------------------
@@ -654,7 +736,7 @@ async def forgot_password(input: ForgotPasswordIn):
         await mock_email(
             to=email,
             subject="Reset your ReservePro password",
-            body=f"Hi {user.get('name','there')},\n\nClick the link to reset your password (expires in 2 hours):\n/reset-password/{token}",
+            body=f"Hi {user.get('name','there')},\n\nClick the link to reset your password (expires in 2 hours):\n{FRONTEND_URL}/reset-password/{token}",
         )
     return {"ok": True, "message": "If an account exists, a reset email has been sent."}
 
@@ -1343,11 +1425,21 @@ async def create_booking(input: BookingIn, request: Request):
         "created_at": now_utc().isoformat(),
     }
     await db.bookings.insert_one(doc)
+    doc.pop("_id", None)
 
     await mock_email(
         to=input.guest_email,
         subject=f"Your booking at {biz['name']} is confirmed",
-        body=f"Service: {svc['name']}\nDate: {input.date}\nTime: {input.start_time} ({biz.get('timezone','UTC')})\nManage your booking: /manage/{manage_token}",
+        body=(
+            f"Hi {input.guest_name},\n\n"
+            f"Your booking is confirmed!\n\n"
+            f"Service: {svc['name']}\n"
+            f"Date: {input.date}\n"
+            f"Time: {input.start_time} – {doc['end_time']} ({biz.get('timezone','UTC')})\n\n"
+            f"A calendar invite is attached — add it to Google or Outlook.\n\n"
+            f"Manage your booking: {FRONTEND_URL}/booking/{manage_token}"
+        ),
+        attachments=ics_attachment(doc),
     )
     owner_email = (owner or {}).get("email")
     if owner_email:
@@ -1357,7 +1449,6 @@ async def create_booking(input: BookingIn, request: Request):
             body=f"{input.guest_name} booked {svc['name']} on {input.date} at {input.start_time}.",
         )
 
-    doc.pop("_id", None)
     return doc
 
 
@@ -1368,6 +1459,18 @@ async def get_booking_by_token(manage_token: str):
         raise HTTPException(status_code=404, detail="Booking not found")
     b["review"] = await db.reviews.find_one({"booking_id": b["id"]}, {"_id": 0})
     return b
+
+
+@api.get("/bookings/manage/{manage_token}/calendar.ics")
+async def booking_calendar_ics(manage_token: str):
+    b = await db.bookings.find_one({"manage_token": manage_token}, {"_id": 0})
+    if not b:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return Response(
+        content=build_booking_ics(b),
+        media_type="text/calendar",
+        headers={"Content-Disposition": 'attachment; filename="booking.ics"'},
+    )
 
 
 class ReviewIn(BaseModel):
@@ -1478,7 +1581,8 @@ async def reschedule_booking_by_token(manage_token: str, input: RescheduleIn):
     await mock_email(
         to=b["guest_email"],
         subject=f"Booking rescheduled at {b['business_name']}",
-        body=f"Your booking is moved to {input.date} at {input.start_time}.",
+        body=f"Hi {b.get('guest_name','')},\n\nYour booking is moved to {input.date} at {input.start_time}.\n\nAn updated calendar invite is attached.\n\nManage your booking: {FRONTEND_URL}/booking/{manage_token}",
+        attachments=ics_attachment({**b, "date": input.date, "start_time": input.start_time, "end_time": from_min(end)}),
     )
     b = await db.bookings.find_one({"manage_token": manage_token}, {"_id": 0})
     return b
@@ -1681,6 +1785,44 @@ async def stripe_webhook(request: Request):
             {"$set": {"status": "expired", "payment_status": "expired", "updated_at": now_utc().isoformat()}},
         )
     return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# OWNER: REVIEWS (with replies) + PAYMENT HISTORY
+# ---------------------------------------------------------------------------
+@api.get("/me/reviews")
+async def my_business_reviews(user: dict = Depends(get_current_user)):
+    biz, role = await resolve_business_for_user(user)
+    if not biz:
+        raise HTTPException(status_code=404, detail="Business not found")
+    return await db.reviews.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+class ReviewReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@api.post("/me/reviews/{review_id}/reply")
+async def reply_to_review(review_id: str, input: ReviewReplyIn, user: dict = Depends(get_current_user)):
+    biz, role = await resolve_business_for_user(user)
+    if not biz:
+        raise HTTPException(status_code=404, detail="Business not found")
+    require_write_role(role)
+    review = await db.reviews.find_one({"id": review_id}, {"_id": 0})
+    if not review or review["business_id"] != biz["id"]:
+        raise HTTPException(status_code=404, detail="Review not found")
+    reply = {"text": input.text.strip(), "author_name": biz["name"], "replied_at": now_utc().isoformat()}
+    await db.reviews.update_one({"id": review_id}, {"$set": {"reply": reply}})
+    return {**review, "reply": reply}
+
+
+@api.get("/me/payments")
+async def my_payments(user: dict = Depends(get_current_user)):
+    require_owner(user)
+    txns = await db.payment_transactions.find(
+        {"user_id": user["user_id"]}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+    return txns
 
 
 # ---------------------------------------------------------------------------
@@ -2377,13 +2519,13 @@ async def invite_staff(staff_id: str, user: dict = Depends(get_current_user)):
         {"id": staff_id},
         {"$set": {"invite_token": token, "invite_expires_at": expires, "invite_sent_at": now_utc().isoformat()}},
     )
-    link = f"/invite/{token}"
+    link = f"{FRONTEND_URL}/invite/{token}"
     await mock_email(
         to=member["email"],
         subject=f"You're invited to {biz['name']} on ReservePro",
         body=f"Hi {member.get('name','there')},\n\nYou've been invited to join {biz['name']} as {member['role']}.\n\nAccept your invite: {link}\n\nThis link expires in 7 days.",
     )
-    return {"ok": True, "invite_link": link, "expires_at": expires}
+    return {"ok": True, "invite_link": f"/invite/{token}", "expires_at": expires}
 
 
 @api.get("/staff/invite/{token}")

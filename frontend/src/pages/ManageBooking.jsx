@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useLocation, useNavigate } from "react-router-dom";
-import { api, formatErr, formatPrice } from "@/lib/api";
+import { api, API, formatErr, formatPrice } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, XCircle, CalendarClock, MailCheck, Sparkles, Star } from "lucide-react";
+import { CheckCircle2, Loader2, XCircle, CalendarClock, MailCheck, Sparkles, Star, CalendarPlus } from "lucide-react";
 
 export default function ManageBooking() {
   const { token } = useParams();
@@ -98,7 +98,7 @@ export default function ManageBooking() {
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
             <h2 className="mt-2 font-playfair text-2xl font-semibold text-emerald-900">Booking confirmed!</h2>
             <p className="mt-1 inline-flex items-center gap-1 text-sm text-emerald-700">
-              <MailCheck className="h-4 w-4" /> A confirmation email has been sent (mocked).
+              <MailCheck className="h-4 w-4" /> A confirmation email with a calendar invite is on its way.
             </p>
           </div>
         )}
@@ -124,6 +124,11 @@ export default function ManageBooking() {
 
           {!isCancelled && (
             <div className="mt-6 flex flex-wrap gap-3">
+              <a href={`${API}/bookings/manage/${token}/calendar.ics`} download>
+                <Button variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-50" data-testid="add-to-calendar-btn">
+                  <CalendarPlus className="mr-1 h-4 w-4" /> Add to calendar
+                </Button>
+              </a>
               <Dialog open={rescheduleOpen} onOpenChange={setRescheduleOpen}>
                 <DialogTrigger asChild>
                   <Button variant="outline" className="border-zinc-300" data-testid="reschedule-btn"><CalendarClock className="mr-1 h-4 w-4" /> Reschedule</Button>

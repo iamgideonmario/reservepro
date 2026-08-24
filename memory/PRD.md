@@ -76,6 +76,13 @@ Build a simple yet elegant Calendly app clone for booking and reservation.
 - Cleaned 37 leftover test businesses from DB.
 - Stripe onboarding: user can claim sandbox account (see chat for onboarding link).
 
+### 2026-06 — Phase D: Real emails, calendar invites, review replies, payments history
+- **Resend emails** (RESEND_API_KEY in backend/.env, sender onboarding@resend.dev): booking confirmations (with .ics attachment), cancellations, reschedules (updated .ics), staff invites, password resets. All emails logged to `db.mock_emails` with `delivery` status; sending is best-effort (never breaks the flow). LIMITATION: Resend free tier delivers only to the Resend account owner email (iamgideonmario@gmail.com) until a domain is verified in Resend → Domains.
+- **Calendar invites**: `build_booking_ics()` (timezone-aware via viewer_timezone), `GET /api/bookings/manage/{token}/calendar.ics` download, "Add to calendar" button on booking page.
+- **Review replies**: `GET /api/me/reviews`, `POST /api/me/reviews/{id}/reply` (owner/manager only, viewer 403); owner dashboard Reviews tab with reply UI; public page shows "Response from {business}" green box.
+- **Payments history**: `GET /api/me/payments`; owner dashboard Payments tab with status badges + receipt dialog.
+- Testing: iteration_7 — 100% pass (frontend + spot checks).
+
 ## Backlog
 ### Phase C
 - Real Stripe Checkout (replace mock)

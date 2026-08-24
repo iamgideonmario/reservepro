@@ -198,6 +198,12 @@ export default function PublicBusinessPage() {
                         </div>
                       </div>
                       {r.comment && <p className="mt-3 text-sm text-zinc-700">{r.comment}</p>}
+                      {r.reply && (
+                        <div className="mt-3 rounded-xl border-l-4 border-emerald-500 bg-emerald-50/60 p-3" data-testid={`review-reply-${r.id}`}>
+                          <p className="text-xs font-semibold text-emerald-800">Response from {r.reply.author_name}</p>
+                          <p className="mt-1 text-sm text-zinc-700">{r.reply.text}</p>
+                        </div>
+                      )}
                       <p className="mt-2 text-xs text-zinc-400">{new Date(r.created_at).toLocaleDateString()}</p>
                     </div>
                   ))}
