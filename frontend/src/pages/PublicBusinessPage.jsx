@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { MapPin, Clock, ArrowLeft, Loader2 } from "lucide-react";
+import { MapPin, Clock, ArrowLeft, Loader2, Star } from "lucide-react";
 
 export default function PublicBusinessPage() {
   const { slug } = useParams();
@@ -115,6 +115,16 @@ export default function PublicBusinessPage() {
               <h1 className="font-playfair text-3xl font-semibold text-zinc-900 sm:text-4xl" data-testid="biz-public-name">{biz.name}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-500">
                 <Badge variant="secondary">{biz.category}</Badge>
+                {biz.is_featured && (
+                  <Badge className="bg-gradient-to-r from-amber-500 to-amber-400 text-white hover:from-amber-500 hover:to-amber-400" data-testid="biz-featured-badge">
+                    <Star className="mr-1 h-3 w-3 fill-current" /> Featured
+                  </Badge>
+                )}
+                {biz.avg_rating != null && (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-600" data-testid="biz-avg-rating">
+                    <Star className="h-3.5 w-3.5 fill-current" /> {biz.avg_rating} · {biz.review_count} review{biz.review_count === 1 ? "" : "s"}
+                  </span>
+                )}
                 {biz.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{biz.location}</span>}
               </div>
               {biz.description && <p className="mt-3 max-w-2xl text-zinc-700">{biz.description}</p>}
@@ -157,6 +167,44 @@ export default function PublicBusinessPage() {
             {!isPaid && (
               <p className="mt-6 text-center text-xs text-zinc-400">Powered by ReservePro</p>
             )}
+
+            {/* Reviews */}
+            <div className="mt-10" data-testid="reviews-section">
+              <h2 className="font-playfair text-2xl font-semibold text-zinc-900">
+                Reviews {biz.review_count > 0 && <span className="text-base font-normal text-zinc-500">({biz.review_count})</span>}
+              </h2>
+              {(!biz.reviews || biz.reviews.length === 0) ? (
+                <p className="mt-3 rounded-xl border border-dashed border-zinc-300 bg-white p-8 text-center text-sm text-zinc-500" data-testid="no-reviews">
+                  No reviews yet. Book a service and be the first to review!
+                </p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {biz.reviews.map((r) => (
+                    <div key={r.id} className="rounded-2xl border border-zinc-200/70 bg-white p-5" data-testid={`review-${r.id}`}>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <span className="grid h-8 w-8 place-items-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-700">
+                            {(r.author_name || "G").charAt(0).toUpperCase()}
+                          </span>
+                          <div>
+                            <p className="text-sm font-medium text-zinc-900">{r.author_name}</p>
+                            {r.service_name && <p className="text-xs text-zinc-500">{r.service_name}</p>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Star key={n} className={`h-4 w-4 ${n <= r.rating ? "fill-amber-400 text-amber-400" : "text-zinc-200"}`} />
+                          ))}
+                        </div>
+                      </div>
+                      {r.comment && <p className="mt-3 text-sm text-zinc-700">{r.comment}</p>}
+                      <p className="mt-2 text-xs text-zinc-400">{new Date(r.created_at).toLocaleDateString()}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {!isPaid && bizBanners.length > 0 && (
               <div className="mt-6 space-y-3">
                 {bizBanners.map((b) => (

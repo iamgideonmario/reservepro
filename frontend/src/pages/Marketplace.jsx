@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api, fileUrl, businessImage } from "@/lib/api";
-import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap, MousePointerClick, CalendarDays, MailCheck, LayoutGrid, Navigation, LocateFixed } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
+import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap, MousePointerClick, CalendarDays, MailCheck, LayoutGrid, Navigation, LocateFixed, Star } from "lucide-react";
 
 const HERO_TILES = [
   { src: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=70&auto=format&fit=crop", title: "Bloom Hair Studio", sub: "Beauty · Brooklyn", alt: "Hair salon" },
@@ -27,6 +28,7 @@ export default function Marketplace() {
   const [coords, setCoords] = useState(null);
   const [geoStatus, setGeoStatus] = useState("idle"); // idle | locating | granted | denied
   const [nearYou, setNearYou] = useState([]);
+  const [radiusKm, setRadiusKm] = useState(150);
 
   const requestLocation = () => {
     if (!navigator.geolocation) { setGeoStatus("denied"); return; }
@@ -46,10 +48,10 @@ export default function Marketplace() {
   useEffect(() => {
     if (!coords) return;
     api
-      .get("/marketplace/recommendations", { params: { lat: coords.lat, lng: coords.lng, limit: 6 } })
+      .get("/marketplace/recommendations", { params: { lat: coords.lat, lng: coords.lng, limit: 6, max_km: radiusKm } })
       .then((r) => setNearYou(r.data))
       .catch(() => setNearYou([]));
-  }, [coords]);
+  }, [coords, radiusKm]);
 
   useEffect(() => {
     api.get("/marketplace/categories").then((r) => setCategories(["All", ...r.data]));
@@ -161,23 +163,46 @@ export default function Marketplace() {
       </section>
 
       {/* NEAR YOU */}
-      {geoStatus === "granted" && nearYou.length > 0 && (
+      {geoStatus === "granted" && (
         <section className="border-b border-zinc-200/70 bg-emerald-50/40" data-testid="near-you-section">
           <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-            <div className="mb-5 flex items-center gap-2">
-              <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-600 text-white">
-                <Navigation className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="font-playfair text-2xl font-semibold text-zinc-900">Near you</h2>
-                <p className="text-xs text-zinc-500">Recommended businesses closest to your location</p>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-600 text-white">
+                  <Navigation className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="font-playfair text-2xl font-semibold text-zinc-900">Near you</h2>
+                  <p className="text-xs text-zinc-500">Recommended businesses closest to your location</p>
+                </div>
+              </div>
+              <div className="w-full sm:w-64" data-testid="radius-filter">
+                <div className="flex items-center justify-between text-xs text-zinc-500">
+                  <span>Search radius</span>
+                  <span className="font-semibold text-emerald-700" data-testid="radius-value">{radiusKm} km</span>
+                </div>
+                <Slider
+                  value={[radiusKm]}
+                  onValueChange={(v) => setRadiusKm(v[0])}
+                  min={5}
+                  max={500}
+                  step={5}
+                  className="mt-2"
+                  data-testid="radius-slider"
+                />
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {nearYou.map((biz) => (
-                <BusinessCard key={`near-${biz.id}`} biz={biz} nearTag />
-              ))}
-            </div>
+            {nearYou.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-emerald-200 bg-white p-8 text-center text-sm text-zinc-500" data-testid="near-you-empty">
+                No businesses within {radiusKm} km. Try widening the radius.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {nearYou.map((biz) => (
+                  <BusinessCard key={`near-${biz.id}`} biz={biz} />
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -312,13 +337,20 @@ function BannerCard({ banner, vertical }) {
   return banner.link_url ? <a href={banner.link_url} target="_blank" rel="noreferrer">{content}</a> : content;
 }
 
-function BusinessCard({ biz, nearTag }) {
+function BusinessCard({ biz }) {
   return (
     <Link
       to={`/b/${biz.slug}`}
-      className="group block overflow-hidden rounded-2xl border border-zinc-200/70 bg-white shadow-sm transition hover:-translate-y-1 hover:border-emerald-200 hover:shadow-lg"
+      className={`group relative block overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg ${
+        biz.is_featured ? "border-amber-300 ring-1 ring-amber-200" : "border-zinc-200/70 hover:border-emerald-200"
+      }`}
       data-testid={`business-card-${biz.slug}`}
     >
+      {biz.is_featured && (
+        <div className="absolute left-0 top-4 z-10 flex items-center gap-1 rounded-r-full bg-gradient-to-r from-amber-500 to-amber-400 py-1 pl-2.5 pr-3 text-[11px] font-semibold text-white shadow-md" data-testid={`featured-ribbon-${biz.slug}`}>
+          <Star className="h-3 w-3 fill-current" /> Featured
+        </div>
+      )}
       <div className="relative h-40 overflow-hidden bg-gradient-to-br from-emerald-100 to-teal-100">
         <img
           src={businessImage(biz)}
@@ -330,7 +362,7 @@ function BusinessCard({ biz, nearTag }) {
           <Badge className="bg-white/95 text-zinc-700 hover:bg-white shadow-sm">{biz.category}</Badge>
         </div>
         {biz.distance_km != null && (
-          <div className="absolute left-3 top-3">
+          <div className="absolute bottom-3 left-3">
             <Badge className="bg-emerald-600 text-white shadow-sm hover:bg-emerald-600" data-testid={`distance-badge-${biz.slug}`}>
               <Navigation className="mr-1 h-3 w-3" /> {formatDistance(biz.distance_km)}
             </Badge>
@@ -339,11 +371,18 @@ function BusinessCard({ biz, nearTag }) {
       </div>
       <div className="p-5">
         <h3 className="font-playfair text-xl font-semibold text-zinc-900 group-hover:text-emerald-700">{biz.name}</h3>
-        {biz.location && (
-          <p className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-500">
-            <MapPin className="h-3 w-3" /> {biz.location}
-          </p>
-        )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {biz.avg_rating != null && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600" data-testid={`rating-${biz.slug}`}>
+              <Star className="h-3 w-3 fill-current" /> {biz.avg_rating} ({biz.review_count})
+            </span>
+          )}
+          {biz.location && (
+            <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
+              <MapPin className="h-3 w-3" /> {biz.location}
+            </span>
+          )}
+        </div>
         <p className="mt-2 line-clamp-2 text-sm text-zinc-600">{biz.description || "—"}</p>
         <div className="mt-4 flex items-center justify-between text-sm">
           <span className="text-zinc-500">{biz.services_count || 0} services</span>

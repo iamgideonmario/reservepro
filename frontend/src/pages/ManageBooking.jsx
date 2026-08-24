@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { CheckCircle2, Loader2, XCircle, CalendarClock, MailCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, Loader2, XCircle, CalendarClock, MailCheck, Sparkles, Star } from "lucide-react";
 
 export default function ManageBooking() {
   const { token } = useParams();
@@ -167,6 +167,10 @@ export default function ManageBooking() {
           )}
         </div>
 
+        {!isCancelled && (
+          <ReviewCard booking={booking} token={token} onReviewed={(rev) => setBooking({ ...booking, review: rev })} />
+        )}
+
         {!user && (
           <div className="mt-6 flex items-center justify-between rounded-2xl border border-zinc-200/70 bg-white p-5">
             <div>
@@ -177,6 +181,80 @@ export default function ManageBooking() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ReviewCard({ booking, token, onReviewed }) {
+  const [rating, setRating] = useState(0);
+  const [hover, setHover] = useState(0);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const review = booking.review;
+
+  const submit = async () => {
+    if (!rating) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/bookings/manage/${token}/review`, { rating, comment });
+      onReviewed(data);
+      toast.success("Thanks for your review!");
+    } catch (e) {
+      toast.error(formatErr(e.response?.data?.detail));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-6 rounded-2xl border border-zinc-200/70 bg-white p-6" data-testid="review-card">
+      {review ? (
+        <>
+          <p className="font-medium text-zinc-900">Your review</p>
+          <div className="mt-2 flex items-center gap-0.5" data-testid="submitted-review-stars">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Star key={n} className={`h-5 w-5 ${n <= review.rating ? "fill-amber-400 text-amber-400" : "text-zinc-200"}`} />
+            ))}
+          </div>
+          {review.comment && <p className="mt-2 text-sm text-zinc-700">{review.comment}</p>}
+          <p className="mt-2 text-xs text-zinc-400">Thanks for sharing your experience — it helps others book with confidence.</p>
+        </>
+      ) : (
+        <>
+          <p className="font-medium text-zinc-900">How was your experience?</p>
+          <p className="text-sm text-zinc-500">Rate {booking.business_name} to help others choose.</p>
+          <div className="mt-3 flex items-center gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setRating(n)}
+                onMouseEnter={() => setHover(n)}
+                onMouseLeave={() => setHover(0)}
+                data-testid={`star-${n}`}
+                className="p-0.5 transition-transform hover:scale-110"
+              >
+                <Star className={`h-7 w-7 ${(hover || rating) >= n ? "fill-amber-400 text-amber-400" : "text-zinc-300"}`} />
+              </button>
+            ))}
+          </div>
+          {rating > 0 && (
+            <>
+              <textarea
+                rows={3}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Tell us more (optional)…"
+                data-testid="review-comment"
+                className="mt-3 w-full rounded-lg border border-zinc-200 p-3 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+              <Button onClick={submit} disabled={busy} className="mt-2 bg-emerald-600 hover:bg-emerald-700" data-testid="submit-review">
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Submit review"}
+              </Button>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

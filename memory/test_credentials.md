@@ -27,6 +27,7 @@
 - Additional users via `POST /api/auth/register` (role: `owner` or `customer`)
 - Google OAuth via Emergent: no password to manage
 - Auth uses httpOnly cookie AND `Authorization: Bearer <token>` from login/register response
+- Stripe test card: 4242 4242 4242 4242, any future expiry/CVC, full billing address required
 
 ## Auth + invite flow
 1. Owner adds staff with email via `POST /api/me/staff` (role: manager/staff/viewer)

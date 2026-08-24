@@ -28,6 +28,7 @@ from datetime import datetime, timezone, timedelta, date as _date
 import bcrypt
 import jwt
 import requests
+import stripe
 from fastapi import (
     FastAPI,
     APIRouter,
@@ -443,6 +444,9 @@ async def startup_event():
     await db.site_settings.create_index("id", unique=True)
     await db.staff.create_index("business_id")
     await db.password_resets.create_index("token", unique=True)
+    await db.reviews.create_index("business_id")
+    await db.reviews.create_index("booking_id", unique=True)
+    await db.payment_transactions.create_index("session_id", unique=True)
 
     # Seed default packages and site settings first
     await seed_packages()
@@ -833,6 +837,9 @@ def _business_to_out(biz: dict) -> dict:
     biz.setdefault("photo_path", None)
     biz.setdefault("lat", None)
     biz.setdefault("lng", None)
+    fu = biz.get("featured_until")
+    biz["is_featured"] = bool(biz.get("is_featured")) and bool(fu) and fu > now_utc().isoformat()
+    biz.setdefault("featured_until", None)
     biz["photo_url"] = (
         f"/api/files/{biz['photo_path']}" if biz.get("photo_path") else None
     )
@@ -1113,6 +1120,15 @@ async def list_categories():
     return CATEGORIES
 
 
+async def _ratings_map(business_ids: List[str]) -> dict:
+    pipe = [
+        {"$match": {"business_id": {"$in": business_ids}}},
+        {"$group": {"_id": "$business_id", "avg": {"$avg": "$rating"}, "count": {"$sum": 1}}},
+    ]
+    rows = await db.reviews.aggregate(pipe).to_list(len(business_ids) or 1)
+    return {r["_id"]: {"avg_rating": round(r["avg"], 1), "review_count": r["count"]} for r in rows}
+
+
 @api.get("/marketplace/businesses")
 async def list_marketplace(
     category: Optional[str] = None,
@@ -1131,15 +1147,19 @@ async def list_marketplace(
             {"location": {"$regex": re.escape(search), "$options": "i"}},
         ]
     items = await db.businesses.find(q, {"_id": 0}).limit(limit).to_list(limit)
+    ratings = await _ratings_map([b["id"] for b in items])
     out = []
     for b in items:
         svc_count = await db.services.count_documents({"business_id": b["id"], "is_active": True})
-        item = {**_business_to_out(b), "services_count": svc_count, "distance_km": None}
+        item = {**_business_to_out(b), "services_count": svc_count, "distance_km": None,
+                **ratings.get(b["id"], {"avg_rating": None, "review_count": 0})}
         if lat is not None and lng is not None and item.get("lat") is not None and item.get("lng") is not None:
             item["distance_km"] = round(_haversine_km(lat, lng, item["lat"], item["lng"]), 1)
         out.append(item)
     if lat is not None and lng is not None:
-        out.sort(key=lambda x: (x["distance_km"] is None, x["distance_km"] or 0))
+        out.sort(key=lambda x: (not x["is_featured"], x["distance_km"] is None, x["distance_km"] or 0))
+    else:
+        out.sort(key=lambda x: (not x["is_featured"], x.get("created_at", "")))
     return out
 
 
@@ -1154,10 +1174,12 @@ async def marketplace_recommendations(lat: float, lng: float, limit: int = 6, ma
         if dist <= max_km:
             scored.append((dist, b))
     scored.sort(key=lambda x: x[0])
+    ratings = await _ratings_map([b["id"] for _, b in scored[:limit]])
     out = []
     for dist, b in scored[:limit]:
         svc_count = await db.services.count_documents({"business_id": b["id"], "is_active": True})
-        out.append({**_business_to_out(b), "services_count": svc_count, "distance_km": round(dist, 1)})
+        out.append({**_business_to_out(b), "services_count": svc_count, "distance_km": round(dist, 1),
+                    **ratings.get(b["id"], {"avg_rating": None, "review_count": 0})})
     return out
 
 
@@ -1171,7 +1193,10 @@ async def get_marketplace_business(slug: str):
         {"business_id": biz["id"], "is_active": True},
         {"_id": 0, "id": 1, "name": 1, "position": 1, "role": 1},
     ).to_list(50)
-    return {**_business_to_out(biz), "services": [_service_to_out_fill(s) for s in svcs], "staff": staff}
+    reviews = await db.reviews.find({"business_id": biz["id"]}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    ratings = await _ratings_map([biz["id"]])
+    return {**_business_to_out(biz), "services": [_service_to_out_fill(s) for s in svcs], "staff": staff,
+            "reviews": reviews, **ratings.get(biz["id"], {"avg_rating": None, "review_count": 0})}
 
 
 @api.get("/marketplace/businesses/{slug}/available-slots")
@@ -1341,7 +1366,38 @@ async def get_booking_by_token(manage_token: str):
     b = await db.bookings.find_one({"manage_token": manage_token}, {"_id": 0})
     if not b:
         raise HTTPException(status_code=404, detail="Booking not found")
+    b["review"] = await db.reviews.find_one({"booking_id": b["id"]}, {"_id": 0})
     return b
+
+
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = ""
+
+
+@api.post("/bookings/manage/{manage_token}/review")
+async def review_booking_by_token(manage_token: str, input: ReviewIn):
+    b = await db.bookings.find_one({"manage_token": manage_token}, {"_id": 0})
+    if not b:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if b.get("status") == "cancelled":
+        raise HTTPException(status_code=400, detail="Cannot review a cancelled booking")
+    existing = await db.reviews.find_one({"booking_id": b["id"]}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="You already reviewed this booking")
+    doc = {
+        "id": f"rev_{uuid.uuid4().hex[:12]}",
+        "business_id": b["business_id"],
+        "booking_id": b["id"],
+        "service_name": b.get("service_name", ""),
+        "rating": int(input.rating),
+        "comment": (input.comment or "").strip(),
+        "author_name": b.get("guest_name", "Guest"),
+        "created_at": now_utc().isoformat(),
+    }
+    await db.reviews.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
 
 
 @api.post("/bookings/manage/{manage_token}/cancel")
@@ -1435,27 +1491,201 @@ async def my_customer_bookings(user: dict = Depends(get_current_user)):
 
 
 # ---------------------------------------------------------------------------
-# PLAN (MOCK STRIPE)
+# STRIPE PAYMENTS (plan upgrade + featured promotion)
 # ---------------------------------------------------------------------------
-class UpgradeIn(BaseModel):
-    mode: Literal["mock", "stripe"] = "mock"
+stripe.api_key = os.environ.get("STRIPE_SECRET_KEY")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 
 
-@api.post("/me/plan/upgrade")
-async def upgrade_plan(input: UpgradeIn, user: dict = Depends(get_current_user)):
+def _stripe_get_or_create_price(lookup_key: str, product_name: str, amount_cents: int, interval: Optional[str] = None):
+    existing = stripe.Price.list(lookup_keys=[lookup_key], active=True, limit=1).data
+    if existing and existing[0].unit_amount == amount_cents:
+        return existing[0]
+    if existing:
+        stripe.Price.modify(existing[0].id, active=False)
+    product = None
+    for p in stripe.Product.list(active=True, limit=100).data:
+        md = p.metadata.to_dict() if hasattr(p.metadata, "to_dict") else dict(p.metadata or {})
+        if md.get("emergent_product_id") == lookup_key:
+            product = p
+            break
+    if not product:
+        product = stripe.Product.create(
+            name=product_name,
+            tax_code="txcd_10103001",
+            metadata={"managed_by": "emergent", "emergent_product_id": lookup_key},
+        )
+    kwargs = dict(product=product.id, unit_amount=amount_cents, currency="usd",
+                  lookup_key=lookup_key, transfer_lookup_key=True)
+    if interval:
+        kwargs["recurring"] = {"interval": interval}
+    return stripe.Price.create(**kwargs)
+
+
+def _stripe_create_session(price_id: str, mode: str, success_url: str, cancel_url: str, metadata: dict):
+    kwargs = dict(
+        line_items=[{"price": price_id, "quantity": 1}],
+        mode=mode,
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata,
+    )
+    try:
+        return stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
+    except stripe.error.InvalidRequestError as e:
+        msg = (e.user_message or "").lower()
+        if "managed payments" in msg or "ineligible" in msg:
+            return stripe.checkout.Session.create(
+                **kwargs, automatic_tax={"enabled": True}, billing_address_collection="required"
+            )
+        raise
+
+
+class CheckoutIn(BaseModel):
+    item_type: Literal["plan", "featured"]
+    package_slug: Optional[str] = None
+    origin_url: str
+
+
+@api.post("/payments/checkout")
+async def create_payment_checkout(input: CheckoutIn, user: dict = Depends(get_current_user)):
     require_owner(user)
-    # MOCKED Stripe upgrade
-    await db.users.update_one(
-        {"user_id": user["user_id"]},
-        {"$set": {"plan": "paid", "package_slug": "paid", "plan_started_at": now_utc().isoformat()}},
+    biz = await get_owner_business(user["user_id"])
+    if input.item_type == "plan":
+        slug = input.package_slug or "paid"
+        pkg = await db.packages.find_one({"slug": slug, "is_active": True}, {"_id": 0})
+        if not pkg or not pkg.get("monthly_price_cents"):
+            raise HTTPException(status_code=400, detail="Package not available for purchase")
+        amount = int(pkg["monthly_price_cents"])
+        lookup_key = f"pkg_{slug}"
+        product_name = f"{pkg['name']} Plan (monthly)"
+        mode = "subscription"
+        interval = "month"
+    else:
+        settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0}) or {}
+        amount = int(settings.get("featured_price_cents", 4900))
+        lookup_key = "featured_spotlight"
+        product_name = "Featured Spotlight (30 days)"
+        mode = "payment"
+        interval = None
+        if not biz:
+            raise HTTPException(status_code=400, detail="Create a business first")
+    price = await asyncio.to_thread(_stripe_get_or_create_price, lookup_key, product_name, amount, interval)
+    metadata = {
+        "user_id": user["user_id"],
+        "business_id": (biz or {}).get("id", ""),
+        "item_type": input.item_type,
+        "package_slug": input.package_slug or "",
+    }
+    session = await asyncio.to_thread(
+        _stripe_create_session,
+        price.id,
+        mode,
+        f"{input.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
+        f"{input.origin_url}/payment/cancel",
+        metadata,
     )
-    # Sync to business too
-    await db.businesses.update_one(
-        {"owner_id": user["user_id"]}, {"$set": {"plan": "paid", "package_slug": "paid"}}
-    )
-    return {"plan": "paid", "package_slug": "paid", "mocked": True}
+    await db.payment_transactions.insert_one({
+        "session_id": session.id,
+        "user_id": user["user_id"],
+        "business_id": (biz or {}).get("id"),
+        "item_type": input.item_type,
+        "package_slug": input.package_slug or ("paid" if input.item_type == "plan" else None),
+        "amount": amount,
+        "currency": "usd",
+        "status": "initiated",
+        "payment_status": "pending",
+        "fulfilled": False,
+        "created_at": now_utc().isoformat(),
+        "updated_at": now_utc().isoformat(),
+    })
+    return {"checkout_url": session.url, "session_id": session.id}
 
 
+async def _fulfill_payment(session_id: str):
+    txn = await db.payment_transactions.find_one_and_update(
+        {"session_id": session_id, "payment_status": "paid", "fulfilled": {"$ne": True}},
+        {"$set": {"fulfilled": True, "updated_at": now_utc().isoformat()}},
+    )
+    if not txn:
+        return
+    if txn["item_type"] == "plan":
+        slug = txn.get("package_slug") or "paid"
+        await db.users.update_one(
+            {"user_id": txn["user_id"]},
+            {"$set": {"plan": "paid", "package_slug": slug, "plan_started_at": now_utc().isoformat()}},
+        )
+        await db.businesses.update_one(
+            {"owner_id": txn["user_id"]}, {"$set": {"plan": "paid", "package_slug": slug}}
+        )
+    elif txn["item_type"] == "featured" and txn.get("business_id"):
+        settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0}) or {}
+        days = int(settings.get("featured_days", 30))
+        biz = await db.businesses.find_one({"id": txn["business_id"]}, {"_id": 0, "featured_until": 1})
+        base = now_utc()
+        existing = (biz or {}).get("featured_until")
+        if existing:
+            try:
+                cur = datetime.fromisoformat(existing)
+                if cur > base:
+                    base = cur
+            except ValueError:
+                pass
+        await db.businesses.update_one(
+            {"id": txn["business_id"]},
+            {"$set": {"is_featured": True, "featured_until": (base + timedelta(days=days)).isoformat()}},
+        )
+
+
+@api.get("/payments/status/{session_id}")
+async def payment_status(session_id: str):
+    record = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+    if not record:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if record.get("payment_status") != "paid":
+        try:
+            s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
+            if s.payment_status == "paid" or s.status == "complete":
+                await db.payment_transactions.update_one(
+                    {"session_id": session_id, "payment_status": {"$ne": "paid"}},
+                    {"$set": {"status": "completed", "payment_status": "paid",
+                              "updated_at": now_utc().isoformat()}},
+                )
+                await _fulfill_payment(session_id)
+                record = await db.payment_transactions.find_one({"session_id": session_id}, {"_id": 0})
+        except stripe.error.StripeError:
+            pass
+    return {"session_id": record["session_id"], "status": record["status"],
+            "payment_status": record["payment_status"], "item_type": record.get("item_type")}
+
+
+@app.post("/api/stripe/webhook")
+async def stripe_webhook(request: Request):
+    payload = await request.body()
+    sig = request.headers.get("stripe-signature", "")
+    try:
+        event = stripe.Webhook.construct_event(payload, sig, STRIPE_WEBHOOK_SECRET)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid signature")
+    obj, t = event["data"]["object"], event["type"]
+    if t == "checkout.session.completed":
+        await db.payment_transactions.update_one(
+            {"session_id": obj["id"], "payment_status": {"$ne": "paid"}},
+            {"$set": {"status": "completed", "payment_status": obj.get("payment_status", "paid"),
+                      "updated_at": now_utc().isoformat()}},
+        )
+        await _fulfill_payment(obj["id"])
+    elif t == "checkout.session.expired":
+        await db.payment_transactions.update_one(
+            {"session_id": obj["id"]},
+            {"$set": {"status": "expired", "payment_status": "expired", "updated_at": now_utc().isoformat()}},
+        )
+    return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# PLAN
+# ---------------------------------------------------------------------------
 @api.post("/me/plan/cancel")
 async def cancel_plan(user: dict = Depends(get_current_user)):
     require_owner(user)
@@ -1534,6 +1764,8 @@ DEFAULT_SITE_SETTINGS = {
     "primary_color": "#059669",
     "featured_categories": CATEGORIES[:4],
     "footer_text": "© ReservePro. All rights reserved.",
+    "featured_price_cents": 4900,
+    "featured_days": 30,
 }
 
 ADMIN_PERMISSIONS = [
@@ -1631,6 +1863,8 @@ class SiteSettingsUpdate(BaseModel):
     primary_color: Optional[str] = None
     featured_categories: Optional[List[str]] = None
     footer_text: Optional[str] = None
+    featured_price_cents: Optional[int] = None
+    featured_days: Optional[int] = None
 
 
 class AdminCreateIn(BaseModel):
@@ -1698,7 +1932,7 @@ async def seed_super_admin():
 @api.get("/site/settings")
 async def public_site_settings():
     s = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0})
-    return s or DEFAULT_SITE_SETTINGS
+    return {**DEFAULT_SITE_SETTINGS, **(s or {})}
 
 
 @api.get("/site/banners")
@@ -1923,6 +2157,25 @@ async def admin_set_business_package(slug: str, input: BusinessPackageOverrideIn
     return {"ok": True, "package": pkg["slug"]}
 
 
+class FeaturedToggleIn(BaseModel):
+    is_featured: bool
+    days: int = 30
+
+
+@api.put("/admin/businesses/{slug}/featured")
+async def admin_set_business_featured(slug: str, input: FeaturedToggleIn, user: dict = Depends(get_current_user)):
+    require_admin(user, "manage_businesses")
+    biz = await db.businesses.find_one({"slug": slug}, {"_id": 0})
+    if not biz:
+        raise HTTPException(status_code=404, detail="Business not found")
+    if input.is_featured:
+        update = {"is_featured": True, "featured_until": (now_utc() + timedelta(days=input.days)).isoformat()}
+    else:
+        update = {"is_featured": False, "featured_until": None}
+    await db.businesses.update_one({"slug": slug}, {"$set": update})
+    return {"ok": True, **update}
+
+
 @api.get("/admin/banners")
 async def admin_list_banners(user: dict = Depends(get_current_user)):
     require_admin(user, "manage_banners")
@@ -1973,7 +2226,7 @@ async def admin_delete_banner(banner_id: str, user: dict = Depends(get_current_u
 async def admin_get_settings(user: dict = Depends(get_current_user)):
     require_admin(user, "manage_settings")
     s = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0})
-    return s or DEFAULT_SITE_SETTINGS
+    return {**DEFAULT_SITE_SETTINGS, **(s or {})}
 
 
 @api.put("/admin/settings")

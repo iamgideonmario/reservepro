@@ -28,6 +28,7 @@ import {
   PieChart,
   Pencil,
   Sparkles,
+  Star,
   Users,
   Lock,
   Mail,
@@ -172,7 +173,7 @@ export default function OwnerDashboard() {
             <div className="flex items-center gap-2 text-sm text-amber-900">
               <AlertTriangle className="h-4 w-4" /> You've hit the Free plan booking limit for this month.
             </div>
-            <Button size="sm" onClick={() => upgradeNow(refreshUser, reload)} data-testid="upgrade-banner-btn" className="bg-amber-600 hover:bg-amber-700">
+            <Button size="sm" onClick={() => upgradeNow()} data-testid="upgrade-banner-btn" className="bg-amber-600 hover:bg-amber-700">
               Upgrade to Paid
             </Button>
           </div>
@@ -235,12 +236,10 @@ function StatCard({ icon: Icon, label, value, hint, limited }) {
 
 async function upgradeNow(refreshUser, reload) {
   try {
-    await api.post("/me/plan/upgrade", { mode: "mock" });
-    await refreshUser();
-    await reload();
-    toast.success("Upgraded to Paid (mocked Stripe). Limits removed.");
+    const { data } = await api.post("/payments/checkout", { item_type: "plan", package_slug: "paid", origin_url: window.location.origin });
+    window.location.href = data.checkout_url;
   } catch (e) {
-    toast.error("Upgrade failed");
+    toast.error("Could not start checkout");
   }
 }
 
@@ -663,12 +662,17 @@ function ProfilePanel({ biz, reload }) {
 /* ------------- Plan ------------- */
 function PlanPanel({ user, refreshUser, reload, stats }) {
   const isPaid = user?.plan === "paid";
+  const [redirecting, setRedirecting] = useState(false);
 
   const upgrade = async () => {
-    await api.post("/me/plan/upgrade", { mode: "mock" });
-    await refreshUser();
-    await reload();
-    toast.success("Upgraded to Paid (mocked).");
+    setRedirecting(true);
+    try {
+      const { data } = await api.post("/payments/checkout", { item_type: "plan", package_slug: "paid", origin_url: window.location.origin });
+      window.location.href = data.checkout_url;
+    } catch (e) {
+      toast.error(formatErr(e.response?.data?.detail) || "Could not start checkout");
+      setRedirecting(false);
+    }
   };
 
   const cancel = async () => {
@@ -712,12 +716,70 @@ function PlanPanel({ user, refreshUser, reload, stats }) {
           isPaid ? (
             <Button variant="outline" disabled>You're on Paid</Button>
           ) : (
-            <Button onClick={upgrade} className="bg-amber-500 hover:bg-amber-600 text-white" data-testid="upgrade-btn">
-              <Sparkles className="mr-1 h-4 w-4" /> Upgrade (mock Stripe)
+            <Button onClick={upgrade} disabled={redirecting} className="bg-amber-500 hover:bg-amber-600 text-white" data-testid="upgrade-btn">
+              {redirecting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1 h-4 w-4" />} Upgrade with Stripe
             </Button>
           )
         }
       />
+      <div className="lg:col-span-2">
+        <FeaturedPanel />
+      </div>
+    </div>
+  );
+}
+
+function FeaturedPanel() {
+  const [biz, setBiz] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [redirecting, setRedirecting] = useState(false);
+
+  useEffect(() => {
+    api.get("/me/business").then((r) => setBiz(r.data)).catch(() => {});
+    api.get("/site/settings").then((r) => setSettings(r.data)).catch(() => {});
+  }, []);
+
+  const apply = async () => {
+    setRedirecting(true);
+    try {
+      const { data } = await api.post("/payments/checkout", { item_type: "featured", origin_url: window.location.origin });
+      window.location.href = data.checkout_url;
+    } catch (e) {
+      toast.error(formatErr(e.response?.data?.detail) || "Could not start checkout");
+      setRedirecting(false);
+    }
+  };
+
+  const price = ((settings?.featured_price_cents ?? 4900) / 100).toFixed(0);
+  const days = settings?.featured_days ?? 30;
+  const active = biz?.is_featured;
+
+  return (
+    <div className="rounded-3xl border border-amber-300 bg-gradient-to-br from-amber-50 via-white to-amber-50/50 p-7" data-testid="featured-panel">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-amber-400 text-white"><Star className="h-4 w-4 fill-current" /></span>
+            <h3 className="font-playfair text-2xl font-semibold">Featured Spotlight</h3>
+            {active && <Badge className="bg-amber-500 text-white hover:bg-amber-500" data-testid="featured-active-badge">Active</Badge>}
+          </div>
+          {active ? (
+            <p className="mt-2 text-sm text-zinc-700">
+              Your business is pinned to the top of the marketplace with a gold ribbon until{" "}
+              <strong>{biz.featured_until ? new Date(biz.featured_until).toLocaleDateString() : "—"}</strong>.
+              You can extend it anytime — extra days stack on.
+            </p>
+          ) : (
+            <p className="mt-2 max-w-xl text-sm text-zinc-700">
+              Get a gold ribbon on your listing and pin your business to the top of the marketplace for {days} days. More eyes, more bookings.
+            </p>
+          )}
+        </div>
+        <Button onClick={apply} disabled={redirecting} className="bg-amber-500 hover:bg-amber-600 text-white" data-testid="apply-featured-btn">
+          {redirecting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Star className="mr-1 h-4 w-4" />}
+          {active ? `Extend ${days} days — $${price}` : `Get Featured — $${price}`}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -25,6 +25,7 @@ import {
   Trash2,
   Pencil,
   Crown,
+  Star,
 } from "lucide-react";
 
 const PERMISSION_LABELS = {
@@ -451,20 +452,21 @@ function BusinessesPanel() {
   return (
     <div className="rounded-2xl border border-zinc-200/70 bg-white">
       <div className="grid grid-cols-12 gap-3 border-b border-zinc-200/70 px-5 py-3 text-xs font-medium uppercase tracking-wide text-zinc-500">
-        <div className="col-span-4">Business</div>
+        <div className="col-span-3">Business</div>
         <div className="col-span-3">Owner</div>
         <div className="col-span-2">Category</div>
-        <div className="col-span-3">Package</div>
+        <div className="col-span-2">Package</div>
+        <div className="col-span-2">Featured</div>
       </div>
       {items.map((b) => (
         <div key={b.id} className="grid grid-cols-12 items-center gap-3 border-b border-zinc-100 px-5 py-3 text-sm" data-testid={`biz-row-${b.slug}`}>
-          <div className="col-span-4">
+          <div className="col-span-3">
             <div className="font-medium text-zinc-900">{b.name}</div>
             <div className="text-xs text-zinc-500">/b/{b.slug}</div>
           </div>
           <div className="col-span-3 truncate text-zinc-700">{b.owner_email}</div>
           <div className="col-span-2 text-zinc-600">{b.category}</div>
-          <div className="col-span-3">
+          <div className="col-span-2">
             <Select
               value={b.owner_package || "free"}
               onValueChange={async (v) => {
@@ -476,6 +478,27 @@ function BusinessesPanel() {
               <SelectTrigger className="h-9" data-testid={`biz-pkg-${b.slug}`}><SelectValue /></SelectTrigger>
               <SelectContent>{pkgs.map((p) => <SelectItem key={p.slug} value={p.slug}>{p.name}</SelectItem>)}</SelectContent>
             </Select>
+          </div>
+          <div className="col-span-2">
+            <button
+              onClick={async () => {
+                await api.put(`/admin/businesses/${b.slug}/featured`, { is_featured: !b.is_featured, days: 30 });
+                toast.success(b.is_featured ? "Featured removed" : "Business featured for 30 days");
+                load();
+              }}
+              data-testid={`biz-featured-${b.slug}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                b.is_featured
+                  ? "border-amber-400 bg-amber-100 text-amber-700 hover:bg-amber-200"
+                  : "border-zinc-300 text-zinc-500 hover:border-amber-300 hover:text-amber-600"
+              }`}
+            >
+              <Star className={`h-3 w-3 ${b.is_featured ? "fill-current" : ""}`} />
+              {b.is_featured ? "Featured" : "Feature"}
+            </button>
+            {b.is_featured && b.featured_until && (
+              <div className="mt-1 text-[10px] text-zinc-400">until {new Date(b.featured_until).toLocaleDateString()}</div>
+            )}
           </div>
         </div>
       ))}
@@ -505,6 +528,8 @@ function SettingsPanel() {
         primary_color: form.primary_color,
         footer_text: form.footer_text,
         featured_categories: form.featured_categories,
+        featured_price_cents: parseInt(form.featured_price_cents) || 4900,
+        featured_days: parseInt(form.featured_days) || 30,
       });
       toast.success("Settings saved");
     } catch (err) {
@@ -538,6 +563,17 @@ function SettingsPanel() {
           className="mt-1"
           data-testid="setting-featured-cats"
         />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <Label>Featured spotlight price (cents)</Label>
+          <Input type="number" value={form.featured_price_cents ?? 4900} onChange={(e) => setForm({ ...form, featured_price_cents: e.target.value })} className="mt-1" data-testid="setting-featured-price" />
+          <p className="mt-1 text-xs text-zinc-400">What businesses pay to get the gold ribbon. ${((parseInt(form.featured_price_cents) || 4900) / 100).toFixed(2)}</p>
+        </div>
+        <div>
+          <Label>Featured duration (days)</Label>
+          <Input type="number" value={form.featured_days ?? 30} onChange={(e) => setForm({ ...form, featured_days: e.target.value })} className="mt-1" data-testid="setting-featured-days" />
+        </div>
       </div>
       <Button type="submit" disabled={loading} className="bg-emerald-600 hover:bg-emerald-700" data-testid="settings-save">
         {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save settings"}

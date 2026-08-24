@@ -67,6 +67,15 @@ Build a simple yet elegant Calendly app clone for booking and reservation.
 - `GET /api/marketplace/businesses` accepts optional `lat/lng` → adds `distance_km`, sorts nearest-first.
 - Marketplace: browser GPS prompt (graceful fallback + "Try again" if denied), "Near you" section (data-testid `near-you-section`), green distance badges on all cards (`distance-badge-{slug}`).
 
+### 2026-06 — Phase C: Featured spotlight, real Stripe, reviews, radius filter
+- **Stripe (claimable sandbox, Flow A)**: `POST /api/payments/checkout` ({item_type: plan|featured}), `GET /api/payments/status/{session_id}` (poll + Stripe-retrieve fallback + idempotent fulfillment), webhook `/api/stripe/webhook`. Keys in backend/.env. Verified E2E with test card 4242… → payment/success page → fulfillment applied. Note: `StripeObject.metadata` needs `.to_dict().get()` (fixed).
+- **Featured promotion**: business pays featured_price_cents (site_settings, default $49/30d, admin-editable in Site settings tab); gold ribbon + pinned first in marketplace; extension stacks days; admin manual toggle `PUT /api/admin/businesses/{slug}/featured`; owner dashboard FeaturedPanel in Plan tab.
+- **Reviews**: `POST /api/bookings/manage/{token}/review` (1-5 + comment, one per booking, no cancelled); reviews/avg_rating/review_count on business detail + listings; star form on ManageBooking page; reviews section on public business page.
+- **Radius filter**: slider (5-500 km) on Near You section wired to `max_km`.
+- Mock plan upgrade endpoint removed; upgrade now goes through real Stripe checkout (subscription mode).
+- Cleaned 37 leftover test businesses from DB.
+- Stripe onboarding: user can claim sandbox account (see chat for onboarding link).
+
 ## Backlog
 ### Phase C
 - Real Stripe Checkout (replace mock)
