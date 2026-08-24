@@ -16,6 +16,8 @@ load_dotenv(ROOT_DIR / ".env")
 import os
 import re
 import io
+import math
+import asyncio
 import uuid
 import json
 import logging
@@ -473,6 +475,7 @@ async def startup_event():
                 )
 
     init_storage()
+    asyncio.create_task(backfill_business_coords())
     logger.info("Startup complete")
 
 
@@ -758,6 +761,66 @@ async def auth_google_session(input: GoogleSessionIn, response: Response):
 
 
 # ---------------------------------------------------------------------------
+# GEOCODING (Nominatim / OpenStreetMap — free, no key)
+# ---------------------------------------------------------------------------
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+GEO_HEADERS = {"User-Agent": "ReservePro/1.0 (booking marketplace)"}
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+async def geocode_location(location: str) -> Optional[dict]:
+    location = (location or "").strip()
+    if not location:
+        return None
+    key = location.lower()
+    cached = await db.geocode_cache.find_one({"key": key}, {"_id": 0})
+    if cached:
+        return cached.get("coords")
+    coords = None
+    try:
+        resp = await asyncio.to_thread(
+            requests.get,
+            NOMINATIM_URL,
+            params={"q": location, "format": "json", "limit": 1},
+            headers=GEO_HEADERS,
+            timeout=8,
+        )
+        data = resp.json()
+        if data:
+            coords = {"lat": float(data[0]["lat"]), "lng": float(data[0]["lon"])}
+    except Exception as e:
+        logger.warning(f"Geocode failed for '{location}': {e}")
+        return None
+    await db.geocode_cache.update_one(
+        {"key": key},
+        {"$set": {"key": key, "coords": coords, "geocoded_at": now_utc().isoformat()}},
+        upsert=True,
+    )
+    return coords
+
+
+async def backfill_business_coords():
+    cursor = db.businesses.find(
+        {"location": {"$nin": ["", None]}, "lat": {"$exists": False}}, {"_id": 0, "id": 1, "location": 1}
+    )
+    async for b in cursor:
+        coords = await geocode_location(b["location"])
+        await db.businesses.update_one(
+            {"id": b["id"]},
+            {"$set": {"lat": coords["lat"] if coords else None, "lng": coords["lng"] if coords else None}},
+        )
+        await asyncio.sleep(1.1)  # Nominatim rate limit
+
+
+# ---------------------------------------------------------------------------
 # BUSINESS (OWNER) ROUTES
 # ---------------------------------------------------------------------------
 async def get_owner_business(user_id: str) -> Optional[dict]:
@@ -768,6 +831,8 @@ def _business_to_out(biz: dict) -> dict:
     biz.pop("_id", None)
     biz.setdefault("availability", [])
     biz.setdefault("photo_path", None)
+    biz.setdefault("lat", None)
+    biz.setdefault("lng", None)
     biz["photo_url"] = (
         f"/api/files/{biz['photo_path']}" if biz.get("photo_path") else None
     )
@@ -815,6 +880,9 @@ async def create_my_business(input: BusinessIn, user: dict = Depends(get_current
         "custom_branding": False,
         "created_at": now_utc().isoformat(),
     }
+    coords = await geocode_location(input.location or "")
+    doc["lat"] = coords["lat"] if coords else None
+    doc["lng"] = coords["lng"] if coords else None
     await db.businesses.insert_one(doc)
     doc.pop("_id", None)
     return _business_to_out(doc)
@@ -829,6 +897,10 @@ async def update_my_business(input: BusinessUpdate, user: dict = Depends(get_cur
     update = {k: v for k, v in input.model_dump().items() if v is not None}
     if "availability" in update:
         update["availability"] = [s if isinstance(s, dict) else s.model_dump() for s in update["availability"]]
+    if "location" in update and update["location"] != biz.get("location"):
+        coords = await geocode_location(update["location"])
+        update["lat"] = coords["lat"] if coords else None
+        update["lng"] = coords["lng"] if coords else None
     if update:
         await db.businesses.update_one({"id": biz["id"]}, {"$set": update})
     biz = await db.businesses.find_one({"id": biz["id"]}, {"_id": 0})
@@ -1043,7 +1115,11 @@ async def list_categories():
 
 @api.get("/marketplace/businesses")
 async def list_marketplace(
-    category: Optional[str] = None, search: Optional[str] = None, limit: int = 50
+    category: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 50,
+    lat: Optional[float] = None,
+    lng: Optional[float] = None,
 ):
     q: dict = {}
     if category and category != "All":
@@ -1058,12 +1134,30 @@ async def list_marketplace(
     out = []
     for b in items:
         svc_count = await db.services.count_documents({"business_id": b["id"], "is_active": True})
-        out.append(
-            {
-                **_business_to_out(b),
-                "services_count": svc_count,
-            }
-        )
+        item = {**_business_to_out(b), "services_count": svc_count, "distance_km": None}
+        if lat is not None and lng is not None and item.get("lat") is not None and item.get("lng") is not None:
+            item["distance_km"] = round(_haversine_km(lat, lng, item["lat"], item["lng"]), 1)
+        out.append(item)
+    if lat is not None and lng is not None:
+        out.sort(key=lambda x: (x["distance_km"] is None, x["distance_km"] or 0))
+    return out
+
+
+@api.get("/marketplace/recommendations")
+async def marketplace_recommendations(lat: float, lng: float, limit: int = 6, max_km: float = 150):
+    items = await db.businesses.find(
+        {"lat": {"$type": "number"}, "lng": {"$type": "number"}}, {"_id": 0}
+    ).to_list(500)
+    scored = []
+    for b in items:
+        dist = _haversine_km(lat, lng, b["lat"], b["lng"])
+        if dist <= max_km:
+            scored.append((dist, b))
+    scored.sort(key=lambda x: x[0])
+    out = []
+    for dist, b in scored[:limit]:
+        svc_count = await db.services.count_documents({"business_id": b["id"], "is_active": True})
+        out.append({**_business_to_out(b), "services_count": svc_count, "distance_km": round(dist, 1)})
     return out
 
 

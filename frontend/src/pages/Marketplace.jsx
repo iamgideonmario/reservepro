@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api, fileUrl, businessImage } from "@/lib/api";
-import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap, MousePointerClick, CalendarDays, MailCheck, LayoutGrid } from "lucide-react";
+import { Search, MapPin, Sparkles, ArrowRight, ShieldCheck, Zap, MousePointerClick, CalendarDays, MailCheck, LayoutGrid, Navigation, LocateFixed } from "lucide-react";
 
 const HERO_TILES = [
   { src: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=600&q=70&auto=format&fit=crop", title: "Bloom Hair Studio", sub: "Beauty · Brooklyn", alt: "Hair salon" },
@@ -24,6 +24,32 @@ export default function Marketplace() {
   const [topBanners, setTopBanners] = useState([]);
   const [sideBanners, setSideBanners] = useState([]);
   const [interBanners, setInterBanners] = useState([]);
+  const [coords, setCoords] = useState(null);
+  const [geoStatus, setGeoStatus] = useState("idle"); // idle | locating | granted | denied
+  const [nearYou, setNearYou] = useState([]);
+
+  const requestLocation = () => {
+    if (!navigator.geolocation) { setGeoStatus("denied"); return; }
+    setGeoStatus("locating");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGeoStatus("granted");
+      },
+      () => setGeoStatus("denied"),
+      { timeout: 10000, maximumAge: 600000 }
+    );
+  };
+
+  useEffect(() => { requestLocation(); }, []);
+
+  useEffect(() => {
+    if (!coords) return;
+    api
+      .get("/marketplace/recommendations", { params: { lat: coords.lat, lng: coords.lng, limit: 6 } })
+      .then((r) => setNearYou(r.data))
+      .catch(() => setNearYou([]));
+  }, [coords]);
 
   useEffect(() => {
     api.get("/marketplace/categories").then((r) => setCategories(["All", ...r.data]));
@@ -38,11 +64,12 @@ export default function Marketplace() {
     const params = {};
     if (selectedCategory && selectedCategory !== "All") params.category = selectedCategory;
     if (search.trim()) params.search = search.trim();
+    if (coords) { params.lat = coords.lat; params.lng = coords.lng; }
     api
       .get("/marketplace/businesses", { params })
       .then((r) => setBusinesses(r.data))
       .finally(() => setLoading(false));
-  }, [selectedCategory, search]);
+  }, [selectedCategory, search, coords]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50/50 via-white to-white">
@@ -133,6 +160,44 @@ export default function Marketplace() {
         </div>
       </section>
 
+      {/* NEAR YOU */}
+      {geoStatus === "granted" && nearYou.length > 0 && (
+        <section className="border-b border-zinc-200/70 bg-emerald-50/40" data-testid="near-you-section">
+          <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+            <div className="mb-5 flex items-center gap-2">
+              <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-600 text-white">
+                <Navigation className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="font-playfair text-2xl font-semibold text-zinc-900">Near you</h2>
+                <p className="text-xs text-zinc-500">Recommended businesses closest to your location</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {nearYou.map((biz) => (
+                <BusinessCard key={`near-${biz.id}`} biz={biz} nearTag />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+      {geoStatus === "denied" && (
+        <div className="border-b border-zinc-200/70 bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col items-start gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+            <p className="flex items-center gap-1.5 text-sm text-zinc-500">
+              <LocateFixed className="h-4 w-4 text-emerald-600" /> Enable location to see businesses near you.
+            </p>
+            <button
+              onClick={requestLocation}
+              className="text-sm font-medium text-emerald-600 hover:text-emerald-700"
+              data-testid="enable-location-btn"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
       <HowItWorks />
 
       {/* LISTING */}
@@ -189,6 +254,11 @@ export default function Marketplace() {
   );
 }
 
+function formatDistance(km) {
+  if (km < 1) return `${Math.round(km * 1000)} m away`;
+  return `${km} km away`;
+}
+
 function renderHeroTitle(title) {
   if (!title) return (<>Find local pros.<br /><span className="text-emerald-600">Book in seconds.</span></>);
   const parts = title.split(/\n|\. /);
@@ -242,7 +312,7 @@ function BannerCard({ banner, vertical }) {
   return banner.link_url ? <a href={banner.link_url} target="_blank" rel="noreferrer">{content}</a> : content;
 }
 
-function BusinessCard({ biz }) {
+function BusinessCard({ biz, nearTag }) {
   return (
     <Link
       to={`/b/${biz.slug}`}
@@ -259,6 +329,13 @@ function BusinessCard({ biz }) {
         <div className="absolute right-3 top-3">
           <Badge className="bg-white/95 text-zinc-700 hover:bg-white shadow-sm">{biz.category}</Badge>
         </div>
+        {biz.distance_km != null && (
+          <div className="absolute left-3 top-3">
+            <Badge className="bg-emerald-600 text-white shadow-sm hover:bg-emerald-600" data-testid={`distance-badge-${biz.slug}`}>
+              <Navigation className="mr-1 h-3 w-3" /> {formatDistance(biz.distance_km)}
+            </Badge>
+          </div>
+        )}
       </div>
       <div className="p-5">
         <h3 className="font-playfair text-xl font-semibold text-zinc-900 group-hover:text-emerald-700">{biz.name}</h3>

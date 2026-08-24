@@ -60,6 +60,13 @@ Build a simple yet elegant Calendly app clone for booking and reservation.
 - Customer booking shows "Who'd you like to see?" picker; slot availability respects chosen staff; booking record persists staff_id + staff_name.
 - `/dashboard` now works for both owners and members; manager-role shown in header badge.
 
+### 2026-06 — Location-based recommendations
+- Businesses auto-geocoded via free Nominatim/OSM (no key); coords cached in `db.geocode_cache`; startup backfill task (1.1s rate limit).
+- `businesses` now store `lat`/`lng`; geocode runs on create + on location change.
+- `GET /api/marketplace/recommendations?lat&lng&limit&max_km=150` — nearest businesses with `distance_km`.
+- `GET /api/marketplace/businesses` accepts optional `lat/lng` → adds `distance_km`, sorts nearest-first.
+- Marketplace: browser GPS prompt (graceful fallback + "Try again" if denied), "Near you" section (data-testid `near-you-section`), green distance badges on all cards (`distance-badge-{slug}`).
+
 ## Backlog
 ### Phase C
 - Real Stripe Checkout (replace mock)
